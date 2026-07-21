@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// 逐段文字後處理步驟。chain 中依序套用：out = stepN(...step1(textRaw))。
 public protocol PostProcessStep: Sendable {
@@ -24,12 +25,34 @@ public enum PostProcessRegistry {
     /// 預設 chain：MOSS 輸出簡體 → 轉正體台灣用語 → 中英之間加空格。
     public static let defaultChain = ["opencc_s2twp", "pangu"]
 
+    /// 智慧格式化的文字引擎（app／CLI 啟動時註冊本地 MLX LLM）。
+    /// 未註冊時 fm_format 退回 Apple Foundation Models。
+    private static let textEngineBox = Mutex<(any SummaryEngine)?>(nil)
+
+    public static func registerTextEngine(_ engine: any SummaryEngine) {
+        textEngineBox.withLock { $0 = engine }
+    }
+
+    static var textEngine: (any SummaryEngine)? {
+        textEngineBox.withLock { $0 }
+    }
+
+    /// 智慧格式化 step 目前是否可用（MLX 引擎已註冊，或 Apple FM 可用）。
+    public static var isSmartFormatAvailable: Bool {
+        if let engine = textEngine { return engine.isAvailable }
+        return FoundationModelStep.isAvailable
+    }
+
     public static func step(id: String) -> (any PostProcessStep)? {
         switch id {
         case "opencc_s2twp": return OpenCCStep()
         case "opencc_t2s": return OpenCCStep(direction: .traditionalToSimplified)
         case "pangu": return PanguStep()
-        case "fm_format": return FoundationModelStep()
+        case "fm_format":
+            if let engine = textEngine {
+                return LLMFormatStep(engine: engine)
+            }
+            return FoundationModelStep()
         default: return nil
         }
     }
@@ -58,8 +81,8 @@ public enum PostProcessRegistry {
             PostProcessStepInfo(id: "opencc_t2s", name: "繁轉簡", available: true),
             PostProcessStepInfo(id: "pangu", name: "盤古之白（中英加空格）", available: true),
             PostProcessStepInfo(
-                id: "fm_format", name: "Apple 智慧格式化（標點／斷句）",
-                available: FoundationModelStep.isAvailable),
+                id: "fm_format", name: "智慧格式化（標點／斷句）",
+                available: isSmartFormatAvailable),
         ]
     }
 

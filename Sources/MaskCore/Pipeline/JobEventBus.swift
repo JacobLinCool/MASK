@@ -5,13 +5,16 @@ public enum JobEvent: Sendable {
     case stateChanged(jobId: String, state: JobRecord.State, stage: String?)
     case progress(jobId: String, fraction: Double, detail: String?)
     case partialSegments(jobId: String, segments: [MossSegment])
+    /// 摘要最終彙整的串流文字（含 <think> 思考區塊，UI 即時顯示用）
+    case summaryToken(jobId: String, text: String)
     case completed(jobId: String, recordingId: String, transcriptId: String)
     case failed(jobId: String, message: String)
 
     public var jobId: String {
         switch self {
         case .stateChanged(let id, _, _), .progress(let id, _, _),
-            .partialSegments(let id, _), .completed(let id, _, _), .failed(let id, _):
+            .partialSegments(let id, _), .summaryToken(let id, _),
+            .completed(let id, _, _), .failed(let id, _):
             return id
         }
     }

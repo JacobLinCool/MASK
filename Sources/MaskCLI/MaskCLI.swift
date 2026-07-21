@@ -111,6 +111,8 @@ struct MaskCLI {
                 let percent = String(format: "%5.1f%%", fraction * 100)
                 let suffix = detail.map { "　\($0)" } ?? ""
                 eprintInline("\r⏳ \(percent)\(suffix)          ")
+            case .summaryToken:
+                continue
             case .partialSegments(_, let segments):
                 if verbose {
                     for segment in segments {
@@ -207,6 +209,7 @@ struct MaskCLI {
         var dbPath: String?
         var dataDir: String?
         var modelRepo = MossTranscriber.defaultRepo
+        var summaryModelRepo = MLXLMSummaryEngine.defaultRepo
 
         var index = 0
         while index < arguments.count {
@@ -222,16 +225,20 @@ struct MaskCLI {
             case "--db": dbPath = try next()
             case "--data-dir": dataDir = try next()
             case "--model": modelRepo = try next()
+            case "--summary-model": summaryModelRepo = try next()
             default: throw CLIError.unknownOption(argument)
             }
             index += 1
         }
 
-        let context = try makeContext(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo)
+        let context = try makeContext(
+            dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo,
+            summaryModelRepo: summaryModelRepo)
         let live = LiveSessionManager(
             services: context.services,
             transcriber: context.transcriber,
             embedder: context.embedder)
+        await context.services.orchestrator.recoverInterruptedJobs()
         let removed = (try? await context.services.cleanupOrphanFiles()) ?? 0
         if removed > 0 { eprint("已清除 \(removed) 個孤兒音訊/peaks 檔") }
         let server = MaskHTTPServer(
@@ -260,7 +267,8 @@ struct MaskCLI {
     }
 
     static func makeContext(
-        dbPath: String?, dataDir: String?, modelRepo: String
+        dbPath: String?, dataDir: String?, modelRepo: String,
+        summaryModelRepo: String = MLXLMSummaryEngine.defaultRepo
     ) throws -> CLIContext {
         let databaseURL =
             dbPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
@@ -271,10 +279,13 @@ struct MaskCLI {
         let database = try AppDatabase(path: databaseURL)
         let transcriber = MossTranscriber(modelRepo: modelRepo)
         let embedder = FluidEmbeddingEngine()
+        let summaryEngine = MLXLMSummaryEngine(modelRepo: summaryModelRepo)
+        PostProcessRegistry.registerTextEngine(summaryEngine)
         let services = MaskServices(
             database: database,
             engine: transcriber,
             embedder: embedder,
+            summaryEngine: summaryEngine,
             dataDirectory: dataDirectory)
         return CLIContext(services: services, transcriber: transcriber, embedder: embedder)
     }

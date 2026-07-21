@@ -27,6 +27,12 @@ public enum ModelCatalog {
         let fluidURL = DiarizerModels.defaultModelsDirectory()
         let fluidSize = directorySizeMB(fluidURL)
 
+        // mlx-swift-lm 下載到標準 HF hub 佈局（models--org--repo）
+        let bonsaiURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(
+                ".cache/huggingface/hub/models--prism-ml--Ternary-Bonsai-27B-mlx-2bit")
+        let bonsaiSize = directorySizeMB(bonsaiURL)
+
         return [
             hubModel(
                 id: "moss", name: "MOSS-Transcribe-Diarize",
@@ -44,6 +50,10 @@ public enum ModelCatalog {
                 id: "fluid", name: "WeSpeaker 聲紋（FluidAudio）",
                 detail: "人物識別 embedding（CoreML，CC-BY-4.0）",
                 downloaded: fluidSize > 1, sizeMB: fluidSize),
+            ModelInfo(
+                id: "bonsai", name: "Ternary-Bonsai-27B",
+                detail: "摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）",
+                downloaded: bonsaiSize > 1, sizeMB: bonsaiSize),
         ]
     }
 

@@ -322,14 +322,14 @@ struct RecordingDetailView: View {
                             recording: recording, chain: PostProcessRegistry.defaultChain)
                     }
                 }
-                Button("預設＋Apple 智慧格式化") {
+                Button("預設＋智慧格式化（本地 LLM）") {
                     Task {
                         await model.runPostprocess(
                             recording: recording,
                             chain: PostProcessRegistry.defaultChain + ["fm_format"])
                     }
                 }
-                .disabled(!FoundationModelStep.isAvailable)
+                .disabled(!PostProcessRegistry.isSmartFormatAvailable)
                 Divider()
                 Button("清除後處理結果", role: .destructive) {
                     Task {

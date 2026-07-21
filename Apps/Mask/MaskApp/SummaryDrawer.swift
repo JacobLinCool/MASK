@@ -16,6 +16,8 @@ struct SummaryDrawer: View {
     @State private var progressValue = 0.0
     @State private var progressText: String?
     @State private var errorMessage: String?
+    /// 最終彙整的串流文字（含 <think> 區塊）
+    @State private var streamingText = ""
 
     private var current: SummaryRecord? { summaries[selectedTemplate.rawValue] }
     private var isStale: Bool {
@@ -45,6 +47,10 @@ struct SummaryDrawer: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
+                if !streamingText.isEmpty {
+                    StreamingOutputView(text: streamingText)
+                }
+                Spacer(minLength: 0)
             } else if let current {
                 HStack(spacing: 8) {
                     if isStale {
@@ -97,12 +103,10 @@ struct SummaryDrawer: View {
                         Task { await generate() }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!FoundationModelStep.isAvailable)
-                    if !FoundationModelStep.isAvailable {
-                        Text("需要啟用 Apple Intelligence")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .disabled(!model.services.summaryEngineAvailable)
+                    Text("本地模型深度生成（含思考過程，約 2–4 分鐘；首次會下載約 8.5GB）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 Spacer()
@@ -121,6 +125,20 @@ struct SummaryDrawer: View {
     private func reload() async {
         let records = (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
         summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
+
+        // 抽屜重開／app 重啟後接上進行中的任務——避免看似沒在跑而重複按生成
+        if !isGenerating,
+            let active = await model.activeSummarizeJob(recordingId: recording.id)
+        {
+            if let template = SummaryTemplate(rawValue: active.payload ?? "") {
+                selectedTemplate = template
+            }
+            isGenerating = true
+            progressValue = active.progress
+            progressText = "生成中…"
+            defer { isGenerating = false }
+            await follow(jobId: active.id)
+        }
     }
 
     private func generate() async {
@@ -128,29 +146,49 @@ struct SummaryDrawer: View {
         isGenerating = true
         progressValue = 0
         progressText = "排隊中…"
+        streamingText = ""
         defer { isGenerating = false }
         do {
-            let stream = await model.services.events.subscribe()
             let jobId = try await model.services.orchestrator.enqueueSummarize(
                 recordingId: recording.id, template: selectedTemplate)
-            for await event in stream {
-                guard event.jobId == jobId else { continue }
-                switch event {
-                case .progress(_, let fraction, let detail):
-                    progressValue = fraction
-                    if let detail { progressText = detail }
-                case .completed:
-                    await reload()
-                    return
-                case .failed(_, let message):
-                    errorMessage = message
-                    return
-                default:
-                    continue
-                }
-            }
+            await follow(jobId: jobId)
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+    }
+
+    /// 跟隨任務事件到終態（訂閱後再確認一次終態，避免訂閱前就完成的競態）。
+    private func follow(jobId: String) async {
+        let stream = await model.services.events.subscribe()
+        if let job = try? await model.services.jobs.fetch(id: jobId), job.state.isTerminal {
+            if job.state == .failed { errorMessage = job.error }
+            let records =
+                (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
+            summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
+            return
+        }
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            switch event {
+            case .progress(_, let fraction, let detail):
+                progressValue = fraction
+                if let detail { progressText = detail }
+            case .summaryToken(_, let text):
+                streamingText += text
+            case .completed:
+                let records =
+                    (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
+                summaries = Dictionary(
+                    uniqueKeysWithValues: records.map { ($0.template, $0) })
+                streamingText = ""
+                return
+            case .failed(_, let message):
+                errorMessage = message
+                streamingText = ""
+                return
+            default:
+                continue
+            }
         }
     }
 
@@ -166,6 +204,70 @@ struct SummaryDrawer: View {
         panel.begin { response in
             if response == .OK, let url = panel.url {
                 try? Data(record.content.utf8).write(to: url)
+            }
+        }
+    }
+}
+
+/// 生成中的串流輸出：<think> 思考區塊灰色顯示、答案部分即時渲染，自動捲到底。
+private struct StreamingOutputView: View {
+    let text: String
+
+    // 兩種思考形態：完整 <think>…</think>，或隱式開頭（模板把 <think>
+    // 放在 prompt 裡，輸出只出現 </think>——串流中段前無法分辨，
+    // </think> 一到就整段回溯歸類為思考）。
+    private var thinking: String? {
+        if let end = text.range(of: "</think>") {
+            var head = String(text[..<end.lowerBound])
+            if let start = head.range(of: "<think>") {
+                head = String(head[start.upperBound...])
+            }
+            let trimmed = head.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let start = text.range(of: "<think>") {
+            return String(text[start.upperBound...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private var answer: String {
+        if let end = text.range(of: "</think>") {
+            return String(text[end.upperBound...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text.contains("<think>")
+            ? "" : text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let thinking, !thinking.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("思考中", systemImage: "brain")
+                                .font(.caption.bold())
+                                .foregroundStyle(.secondary)
+                            Text(thinking)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    if !answer.isEmpty {
+                        SimpleMarkdownView(text: answer)
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: text.count) {
+                proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
     }

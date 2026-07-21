@@ -14,6 +14,8 @@ public struct MaskServices: Sendable {
     public let speakers: SpeakerRepository
     public let collections: CollectionRepository
     public let summaries: SummaryRepository
+    /// 摘要引擎是否可用（init 時評估；drawer 顯示用）
+    public let summaryEngineAvailable: Bool
     public let identity: IdentityService
     public let events: JobEventBus
     public let orchestrator: JobOrchestrator
@@ -36,6 +38,7 @@ public struct MaskServices: Sendable {
         self.speakers = SpeakerRepository(database)
         self.collections = CollectionRepository(database)
         self.summaries = SummaryRepository(database)
+        self.summaryEngineAvailable = summaryEngine.isAvailable
         self.identity = IdentityService(database)
         self.dataDirectory = dataDirectory
         let bus = JobEventBus()

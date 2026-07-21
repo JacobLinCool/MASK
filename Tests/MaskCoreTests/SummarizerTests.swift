@@ -9,10 +9,12 @@ import Testing
 private final class RecordingSummaryEngine: SummaryEngine, Sendable {
     let engineName = "mock"
     let isAvailable: Bool
+    let preferredInputCharacterLimit: Int
     private let callsBox = Mutex<[(instructions: String, inputLength: Int)]>([])
 
-    init(isAvailable: Bool = true) {
+    init(isAvailable: Bool = true, preferredInputCharacterLimit: Int = 1600) {
         self.isAvailable = isAvailable
+        self.preferredInputCharacterLimit = preferredInputCharacterLimit
     }
 
     func generate(instructions: String, input: String) async throws -> String {
@@ -108,6 +110,74 @@ struct SummarizerTests {
         #expect(fpA == Summarizer.fingerprint(transcriptId: "t", segments: a))
     }
 
+    @Test("大 context 引擎：塊大小跟隨引擎宣告、中長逐字稿單次直出")
+    func engineDrivenChunkSize() async throws {
+        // 40 段×60 字 ≈ 3000+ 字元：小引擎（1600）要切塊，大引擎（12000）單次直出
+        let segments = makeSegments(count: 40, textLength: 60)
+
+        let bigEngine = RecordingSummaryEngine(preferredInputCharacterLimit: 12_000)
+        let bigSummarizer = Summarizer(engine: bigEngine)
+        #expect(bigSummarizer.chunkCharacterLimit == 12_000)
+        _ = try await bigSummarizer.summarize(
+            template: .tldr, segments: segments, speakerNames: [:], title: "中長會議")
+        #expect(bigEngine.mapCallCount == 0, "大 context 應整篇直出、跳過 map")
+        #expect(bigEngine.reduceCallCount == 1)
+
+        let smallEngine = RecordingSummaryEngine()
+        _ = try await Summarizer(engine: smallEngine).summarize(
+            template: .tldr, segments: segments, speakerNames: [:], title: "中長會議")
+        #expect(smallEngine.mapCallCount >= 2, "小 context 應走 map-reduce")
+    }
+
+    @Test("reduce 串流：onStream 收到含思考的逐塊文字、回傳值已剝除")
+    func streamingReduceStripsThinking() async throws {
+        /// 自訂串流：先吐思考再吐答案。
+        final class ThinkingEngine: SummaryEngine, Sendable {
+            let engineName = "think-mock"
+            let isAvailable = true
+            func generate(instructions: String, input: String) async throws -> String {
+                "- 筆記"
+            }
+            func generateStream(
+                instructions: String, input: String, thinking: Bool
+            ) -> AsyncThrowingStream<String, Error> {
+                AsyncThrowingStream { continuation in
+                    #expect(thinking)
+                    for chunk in ["<think>", "先想一下重點", "</think>", "# 摘要\n", "- 完成"] {
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish()
+                }
+            }
+        }
+
+        let streamedBox = Mutex<String>("")
+        let output = try await Summarizer(engine: ThinkingEngine()).summarize(
+            template: .tldr,
+            segments: makeSegments(count: 3, textLength: 10),
+            speakerNames: [:],
+            title: "t",
+            onStream: { chunk in streamedBox.withLock { $0 += chunk } })
+
+        // UI 看得到思考、存檔內容沒有思考
+        let streamed = streamedBox.withLock { $0 }
+        #expect(streamed.contains("<think>先想一下重點</think>"))
+        #expect(output == "# 摘要\n- 完成")
+        #expect(!output.contains("think"))
+    }
+
+    @Test("stripThinking：完整、多段與隱式開頭")
+    func stripThinking() {
+        #expect(Summarizer.stripThinking("<think>abc</think>答案") == "答案")
+        #expect(Summarizer.stripThinking("答案沒思考") == "答案沒思考")
+        #expect(
+            Summarizer.stripThinking("<think>a</think>中<think>b</think>後") == "中後")
+        // 隱式開頭（模板把 <think> 放在 prompt 裡，如 Bonsai-27B）
+        #expect(
+            Summarizer.stripThinking("Here's a thinking process...</think>\n## 答案")
+                == "## 答案")
+    }
+
     @Test("引擎不可用 → 明確錯誤")
     func unavailableEngine() async {
         let summarizer = Summarizer(engine: RecordingSummaryEngine(isAvailable: false))
@@ -139,6 +209,57 @@ struct SummarizeJobTests {
                 continuation.finish()
             }
         }
+    }
+
+    @Test("重複 enqueue 去重＋重啟清理殭屍任務")
+    func dedupeAndRecovery() async throws {
+        let temp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mask-dedupe-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+
+        let services = MaskServices(
+            database: try AppDatabase.inMemory(),
+            engine: QuickEngine(),
+            summaryEngine: RecordingSummaryEngine(),
+            dataDirectory: temp)
+        let wav = temp.appendingPathComponent("in.wav")
+        try makeTestWav(at: wav, seconds: 0.5)
+
+        let stream = await services.events.subscribe()
+        let (jobId, recordingId) = try await services.orchestrator.enqueueTranscription(
+            fileURL: wav, chain: [])
+        loop: for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed = event { break loop }
+            if case .failed = event { break loop }
+        }
+
+        // 連按三次「生成」→ 同一個任務
+        let first = try await services.orchestrator.enqueueSummarize(
+            recordingId: recordingId, template: .tldr)
+        let second = try await services.orchestrator.enqueueSummarize(
+            recordingId: recordingId, template: .tldr)
+        #expect(first == second)
+        // 不同模板是不同任務
+        let other = try await services.orchestrator.enqueueSummarize(
+            recordingId: recordingId, template: .meetingMinutes)
+        #expect(other != first)
+
+        // 模擬上個 session 留下的殭屍任務 → recover 標記失敗
+        let zombie = JobRecord(
+            kind: .postprocess, recordingId: recordingId, state: .postprocessing)
+        try await services.jobs.insert(zombie)
+        // （等佇列中的任務跑完，避免 recover 誤殺進行中任務的測試噪音）
+        while let unfinished = try? await services.jobs.unfinished(),
+            unfinished.contains(where: { $0.id == first || $0.id == other })
+        {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await services.orchestrator.recoverInterruptedJobs()
+        let recovered = try await services.jobs.fetch(id: zombie.id)
+        #expect(recovered?.state == .failed)
+        #expect(recovered?.error?.contains("重新啟動") == true)
     }
 
     @Test("summarize job：生成、落地、指紋、覆蓋")

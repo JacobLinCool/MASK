@@ -181,6 +181,9 @@ private struct AboutTab: View {
                     "WeSpeaker 聲紋模型（FluidAudio 轉換）",
                     "CC-BY-4.0 — 語者 embedding；FluidAudio SDK（Apache 2.0）")
                 attribution("Smart Turn v3", "Pipecat（BSD-2-Clause）— 語意斷句")
+                attribution(
+                    "Ternary-Bonsai-27B",
+                    "prism-ml（Apache 2.0）— 摘要與智慧格式化（Qwen3.6-27B 2-bit、thinking）")
                 attribution("Silero VAD", "Silero Team — 語音活動偵測")
                 attribution("SwiftyOpenCC / OpenCC", "MIT / Apache 2.0 — 簡繁轉換")
                 attribution("FlyingFox", "Simon Whitty（MIT）— HTTP server")

@@ -76,10 +76,13 @@ final class AppModel {
             let database = try AppDatabase(path: AppDatabase.defaultPath())
             let transcriber = MossTranscriber()
             let embedder = FluidEmbeddingEngine()
+            let summaryEngine = MLXLMSummaryEngine()
+            PostProcessRegistry.registerTextEngine(summaryEngine)
             let services = MaskServices(
                 database: database,
                 engine: transcriber,
                 embedder: embedder,
+                summaryEngine: summaryEngine,
                 dataDirectory: AppDatabase.defaultDataDirectory()
             )
             self.services = services
@@ -94,6 +97,8 @@ final class AppModel {
             await self.observeJobEvents()
         }
         Task {
+            // 收拾上一個 session 留下的未完成任務（否則任務中心永遠轉圈圈）
+            await self.services.orchestrator.recoverInterruptedJobs()
             await self.reloadRecordings()
             await self.reloadPersons()
             // 清掉過去刪除洩漏的孤兒音訊/peaks 檔
@@ -141,6 +146,12 @@ final class AppModel {
         let clusters = (try? await services.speakers.clusters(recordingId: recordingId)) ?? []
         speakersCache[recordingId] = clusters
         return clusters
+    }
+
+    /// 此錄音是否有進行中的摘要任務（抽屜重開時接上進度用）。
+    func activeSummarizeJob(recordingId: String) async -> JobRecord? {
+        let unfinished = (try? await services.jobs.unfinished()) ?? []
+        return unfinished.first { $0.kind == .summarize && $0.recordingId == recordingId }
     }
 
     /// 刪除錄音（DB＋磁碟檔案）；人物與聲紋保留。
@@ -351,6 +362,8 @@ final class AppModel {
                 if let detail { activeJobs[jobId]?.detail = detail }
             case .partialSegments(let jobId, let segments):
                 activeJobs[jobId]?.partialSegments.append(contentsOf: segments)
+            case .summaryToken:
+                break  // 摘要抽屜自己訂閱
             case .completed(let jobId, let recordingId, let transcriptId):
                 activeJobs[jobId] = nil
                 jobForRecording[recordingId] = nil

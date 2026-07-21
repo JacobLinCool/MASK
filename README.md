@@ -7,10 +7,10 @@
 - **長期人物識別**：FluidAudio（WeSpeaker CoreML）聲紋，跨錄音自動認出「這個 speaker 是誰」；Collection 群組限縮候選
 - **前後分離**：內嵌 localhost HTTP API（REST＋SSE＋WebSocket），UI 與外部 agent 共用同一套服務，`/docs` 有 API 文件
 - **時間軸 UI**：波形＋語者泳道＋播放同步＋segment 編輯
-- **後處理 chain**：OpenCC 簡轉繁（台灣用語）、盤古之白、Apple Foundation Models 智慧格式化
+- **後處理 chain**：OpenCC 簡轉繁（台灣用語）、盤古之白、本地 LLM 智慧格式化（Ternary-Bonsai-27B）
 - **多格式匯出**：TXT／Markdown／SRT／VTT／JSON／CSV × 三種文字層（原文／後處理／人工編修）
 - **統計面板**：總時長字數、每人發言量（Swift Charts）、per-collection
-- **摘要抽屜**：按需生成會議紀錄／重點摘要／每人觀點（on-device Apple Foundation Models、map-reduce 處理長逐字稿、逐字稿改動自動標過期）
+- **摘要抽屜**：按需生成會議紀錄／重點摘要／每人觀點（本地 [Ternary-Bonsai-27B](https://huggingface.co/prism-ml/Ternary-Bonsai-27B-mlx-2bit) 2-bit thinking LLM、map-reduce 處理長逐字稿、逐字稿改動自動標過期；未註冊本地引擎時退回 Apple Foundation Models）
 
 ## 需求
 
@@ -88,5 +88,6 @@ GPU 實測用 CLI 對真實音檔驗收。
 - [MOSS-Transcribe-Diarize](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize)（OpenMOSS）
 - [mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift)（MIT）
 - [Smart Turn v3](https://github.com/pipecat-ai/smart-turn)（BSD-2-Clause）
+- [Ternary-Bonsai-27B](https://huggingface.co/prism-ml/Ternary-Bonsai-27B-mlx-2bit)（prism-ml，Apache 2.0）— 摘要與智慧格式化
 - [Silero VAD](https://github.com/snakers4/silero-vad)
 - [GRDB.swift](https://github.com/groue/GRDB.swift)（MIT）

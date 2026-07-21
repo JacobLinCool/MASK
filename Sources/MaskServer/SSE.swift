@@ -126,6 +126,10 @@ enum SSE {
                                     start: segment.start, end: segment.end,
                                     speaker: segment.speakerLabel, text: segment.text)))
                     }
+                case .summaryToken(_, let text):
+                    struct TokenPayload: Encodable { var text: String }
+                    continuation.yield(
+                        frame(event: "token", json: TokenPayload(text: text)))
                 case .completed(_, let recordingId, let transcriptId):
                     continuation.yield(
                         frame(

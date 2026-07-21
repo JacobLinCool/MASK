@@ -60,6 +60,7 @@ public actor JobOrchestrator {
 
     private var queue: [WorkItem] = []
     private var isProcessing = false
+    private var activeItem: WorkItem?
     private let settings: SettingsRepository
 
     /// 重跑辨識時，新分群併回人工 cluster 的最低 cosine（同錄音同語者 ~0.99、
@@ -168,21 +169,49 @@ public actor JobOrchestrator {
     }
 
     /// 生成摘要（按需；重新生成即覆蓋）。
+    /// 同（錄音, 模板）已在排隊或執行中就回傳既有任務——重複按「生成」不疊加。
     public func enqueueSummarize(
         recordingId: String, template: SummaryTemplate
     ) async throws -> String {
+        func matches(_ item: WorkItem?) -> String? {
+            if case .summarize(let job) = item,
+                job.recordingId == recordingId, job.template == template
+            {
+                return job.jobId
+            }
+            return nil
+        }
+        if let existing = matches(activeItem) { return existing }
+        for item in queue {
+            if let existing = matches(item) { return existing }
+        }
+
         guard let recording = try await recordings.fetch(id: recordingId),
             recording.activeTranscriptId != nil
         else {
             throw MaskError.jobNotFound("錄音 \(recordingId) 或其轉錄")
         }
-        let job = JobRecord(kind: .summarize, recordingId: recordingId)
+        let job = JobRecord(
+            kind: .summarize, recordingId: recordingId, payload: template.rawValue)
         try await jobs.insert(job)
         queue.append(
             .summarize(
                 SummarizeJob(jobId: job.id, recordingId: recordingId, template: template)))
         processNextIfIdle()
         return job.id
+    }
+
+    /// 啟動時收拾上一個 session 留下的未完成任務（否則永遠顯示進行中）。
+    /// 只在長駐 host（App／serve）啟動時呼叫；一次性 CLI 不呼叫，
+    /// 避免與同一個 DB 上正在跑的 App 互相誤殺。
+    public func recoverInterruptedJobs() async {
+        guard let stale = try? await jobs.unfinished() else { return }
+        for job in stale {
+            try? await jobs.updateState(
+                id: job.id, state: .failed, error: "App 重新啟動時中斷，請重新執行")
+            await bus.publish(
+                .failed(jobId: job.id, message: "App 重新啟動時中斷，請重新執行"))
+        }
     }
 
     /// 取消排隊中的任務（執行中的任務 M2 尚不支援中斷）。
@@ -226,6 +255,7 @@ public actor JobOrchestrator {
         guard !isProcessing, !queue.isEmpty else { return }
         isProcessing = true
         let next = queue.removeFirst()
+        activeItem = next
         Task {
             switch next {
             case .transcribe(let pending):
@@ -243,6 +273,7 @@ public actor JobOrchestrator {
 
     private func didFinishProcessing() {
         isProcessing = false
+        activeItem = nil
         processNextIfIdle()
     }
 
@@ -605,14 +636,21 @@ public actor JobOrchestrator {
                     await bus.publish(
                         .progress(jobId: jobId, fraction: fraction, detail: detail))
                     try? await jobs.updateProgress(id: jobId, progress: fraction)
+                },
+                onStream: { chunk in
+                    await bus.publish(.summaryToken(jobId: jobId, text: chunk))
                 }
             )
+
+            // 量化模型偶爾混入簡體字，輸出補一次 s2twp（Han 字以外不受影響）
+            let normalized = await PostProcessRegistry.apply(
+                PostProcessRegistry.steps(for: ["opencc_s2twp"]), to: content)
 
             try await summaries.upsert(
                 SummaryRecord(
                     recordingId: job.recordingId,
                     template: job.template.rawValue,
-                    content: content,
+                    content: normalized,
                     engine: summaryEngine.engineName,
                     transcriptFingerprint: Summarizer.fingerprint(
                         transcriptId: transcriptId, segments: segments)
@@ -628,6 +666,8 @@ public actor JobOrchestrator {
             try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
             await bus.publish(.failed(jobId: job.jobId, message: message))
         }
+        // 大模型工作結束就釋放（Bonsai 8B 常駐 ~2.5GB）
+        await summaryEngine.releaseResources()
     }
 
     private func runPostprocess(_ job: PostprocessJob) async {
@@ -640,6 +680,9 @@ public actor JobOrchestrator {
             try await applyChain(
                 jobId: job.jobId, transcriptId: transcriptId,
                 chain: job.chain, progressRange: 0.0..<1.0)
+            if job.chain.contains("fm_format") {
+                await summaryEngine.releaseResources()
+            }
 
             try await jobs.updateState(id: job.jobId, state: .done, progress: 1.0)
             await bus.publish(.stateChanged(jobId: job.jobId, state: .done, stage: nil))

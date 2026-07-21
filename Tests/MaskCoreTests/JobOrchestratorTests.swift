@@ -78,7 +78,7 @@ struct JobOrchestratorTests {
             case .failed(_, let message):
                 Issue.record("不應失敗：\(message)")
                 break loop
-            case .progress: continue
+            case .progress, .summaryToken: continue
             }
         }
 

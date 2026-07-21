@@ -27,6 +27,18 @@ let package = Package(
             from: "0.30.6"
         ),
         .package(
+            url: "https://github.com/ml-explore/mlx-swift-lm",
+            from: "3.31.3"
+        ),
+        .package(
+            url: "https://github.com/huggingface/swift-huggingface",
+            from: "0.8.1"
+        ),
+        .package(
+            url: "https://github.com/huggingface/swift-transformers",
+            from: "1.1.6"
+        ),
+        .package(
             url: "https://github.com/swhitty/FlyingFox.git",
             .upToNextMinor(from: "0.27.0")
         ),
@@ -64,6 +76,11 @@ let package = Package(
                 .product(name: "MLXAudioVAD", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
                 .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
+                .product(name: "HuggingFace", package: "swift-huggingface"),
+                .product(name: "Transformers", package: "swift-transformers"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ]
         ),
