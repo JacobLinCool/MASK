@@ -49,7 +49,10 @@ struct CollectionDTO: Codable {
     var id: String
     var name: String
     var note: String?
+    /// 預先加入的人物（collection_members）
     var memberIds: [String]
+    /// 衍生成員：曾在此場景錄音中被確認的人物（自動，不可移除）
+    var appearingPersonIds: [String] = []
     var createdAt: Date
 }
 
@@ -209,10 +212,14 @@ extension MaskHTTPServer {
             for collection in try await services.collections.list() {
                 let members = try await services.collections.memberIds(
                     collectionId: collection.id)
+                let appearing = try await services.persons.appearing(
+                    inCollection: collection.id)
                 dtos.append(
                     CollectionDTO(
                         id: collection.id, name: collection.name, note: collection.note,
-                        memberIds: members, createdAt: collection.createdAt))
+                        memberIds: members,
+                        appearingPersonIds: appearing.map(\.id),
+                        createdAt: collection.createdAt))
             }
             return Self.json(dtos)
         }

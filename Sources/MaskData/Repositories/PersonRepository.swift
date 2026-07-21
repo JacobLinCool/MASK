@@ -34,7 +34,7 @@ public struct PersonRepository: Sendable {
         _ = try await db.writer.write { try PersonRecord.deleteOne($0, key: id) }
     }
 
-    /// collection 內的人物（辨識候選限縮用）。
+    /// 場景「預先加入」的人物（collection_members 表；成員主體是衍生的，見 appearing）。
     public func members(ofCollection collectionId: String) async throws -> [PersonRecord] {
         try await db.reader.read { database in
             try PersonRecord.fetchAll(
@@ -43,6 +43,24 @@ public struct PersonRepository: Sendable {
                     SELECT p.* FROM persons p
                     JOIN collection_members m ON m.personId = p.id
                     WHERE m.collectionId = ? AND p.archivedAt IS NULL
+                    ORDER BY p.name
+                    """,
+                arguments: [collectionId])
+        }
+    }
+
+    /// 場景的衍生成員：曾在此場景的錄音中被確認（auto／manual）的人物。
+    /// 成員名單從錄音「長」出來，不需手動維護。
+    public func appearing(inCollection collectionId: String) async throws -> [PersonRecord] {
+        try await db.reader.read { database in
+            try PersonRecord.fetchAll(
+                database,
+                sql: """
+                    SELECT DISTINCT p.* FROM persons p
+                    JOIN speaker_clusters c ON c.personId = p.id
+                      AND c.assignmentMethod IN ('auto','manual')
+                    JOIN recordings r ON r.id = c.recordingId
+                    WHERE r.collectionId = ? AND p.archivedAt IS NULL
                     ORDER BY p.name
                     """,
                 arguments: [collectionId])

@@ -429,28 +429,26 @@ struct IdentifyPipelineTests {
         #expect(clustersB.filter { $0.personId == nil }.count == 1)
     }
 
-    @Test("collection 限縮：已知人物不在 collection 內就不指派")
-    func collectionRestriction() async throws {
+    @Test("場景候選：空場景 fallback 全部人物；有成員後限縮；衍生成員自動入列")
+    func sceneCandidates() async throws {
         let (services, temp) = try makeEnvironment()
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let wav = temp.appendingPathComponent("meeting.wav")
         try makeTwoSpeakerWav(at: wav)
 
-        // 建立已知人物（錄音 A 確認）
+        // 建立已知人物（無場景錄音 A 確認）
         let (recordingA, _) = try await transcribeAndWait(services, wav)
         let clustersA = try await services.speakers.clusters(recordingId: recordingA)
         let personId = try await services.identity.assign(
             clusterId: clustersA[0].id, personId: nil, newPersonName: "小華")
 
-        // 建一個「不含小華」的 collection
-        let collection = CollectionRecord(name: "別的團隊")
-        try await services.collections.insert(collection)
-
-        // 錄音 B 掛該 collection → 同聲紋也不能指派（候選為空）
+        // 案例 1：空場景（無衍生、無預加）→ fallback 全部人物 → 小華被認出
+        let scene = CollectionRecord(name: "每週會議")
+        try await services.collections.insert(scene)
         let stream = await services.events.subscribe()
         let (jobId, recordingB) = try await services.orchestrator.enqueueTranscription(
-            fileURL: wav, collectionId: collection.id, chain: [])
+            fileURL: wav, collectionId: scene.id, chain: [])
         loop: for await event in stream {
             guard event.jobId == jobId else { continue }
             if case .completed = event { break loop }
@@ -461,21 +459,36 @@ struct IdentifyPipelineTests {
         }
         let clustersB = try await services.speakers.clusters(recordingId: recordingB)
         #expect(clustersB.count == 2)
-        #expect(clustersB.allSatisfy { $0.personId == nil }, "collection 外的人不應被指派")
+        #expect(
+            clustersB.contains { $0.personId == personId },
+            "空場景第一段錄音應以全部人物辨識（bootstrap）")
 
-        // 把小華加入 collection 後重跑 → 應該認得
+        // 案例 2：小華已因案例 1 成為衍生成員——不需 collection_members 就是候選
+        let derived = try await services.persons.appearing(inCollection: scene.id)
+        #expect(derived.contains { $0.id == personId }, "被確認過的人自動成為場景衍生成員")
+
+        // 案例 3：場景有成員後限縮——只預加「別人」的新場景不會認出小華
+        let stranger = PersonRecord(name: "路人甲")
+        try await services.persons.insert(stranger)
+        let otherScene = CollectionRecord(name: "別的團隊")
+        try await services.collections.insert(otherScene)
         try await services.collections.setMembers(
-            collectionId: collection.id, personIds: [personId])
+            collectionId: otherScene.id, personIds: [stranger.id])
         let stream2 = await services.events.subscribe()
-        let identifyJob = try await services.orchestrator.enqueueIdentify(
-            recordingId: recordingB)
+        let (jobId2, recordingC) = try await services.orchestrator.enqueueTranscription(
+            fileURL: wav, collectionId: otherScene.id, chain: [])
         loop2: for await event in stream2 {
-            guard event.jobId == identifyJob else { continue }
+            guard event.jobId == jobId2 else { continue }
             if case .completed = event { break loop2 }
-            if case .failed = event { break loop2 }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break loop2
+            }
         }
-        let after = try await services.speakers.clusters(recordingId: recordingB)
-        #expect(after.contains { $0.personId == personId })
+        let clustersC = try await services.speakers.clusters(recordingId: recordingC)
+        #expect(
+            clustersC.allSatisfy { $0.personId == nil },
+            "場景已有成員（預加路人甲）→ 不再 fallback，小華不在候選內不應被指派")
     }
 
     @Test("enqueueIdentify 重跑：重用 embeddings、人工指派保留")

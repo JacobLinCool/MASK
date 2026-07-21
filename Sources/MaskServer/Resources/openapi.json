@@ -253,12 +253,12 @@
       }
     },
     "/v1/collections": {
-      "get": { "summary": "collection 列表（含成員 id）", "responses": { "200": { "description": "CollectionDTO 陣列" } } },
-      "post": { "summary": "建立 collection", "responses": { "201": { "description": "CollectionDTO" } } }
+      "get": { "summary": "場景列表（memberIds=預先加入；appearingPersonIds=衍生成員）", "responses": { "200": { "description": "CollectionDTO 陣列" } } },
+      "post": { "summary": "建立場景", "responses": { "201": { "description": "CollectionDTO" } } }
     },
     "/v1/collections/{id}": {
       "delete": {
-        "summary": "刪除 collection",
+        "summary": "刪除場景（錄音與人物保留）",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": { "204": { "description": "已刪除" } }
       }

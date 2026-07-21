@@ -2,107 +2,378 @@ import MaskCore
 import MaskData
 import SwiftUI
 
-/// Collection 管理：群組人物（同團隊），語者辨識時限縮候選、統計歸屬。
+/// 場景管理。場景＝反覆發生的情境（每週會議、某門課、Podcast 系列）：
+/// 場景擁有錄音；成員（人物）從錄音自動長出來，也可預先加入。
+/// 辨識時候選＝衍生成員∪預加成員，空場景 fallback 全部人物。
 struct CollectionsView: View {
     @Environment(AppModel.self) private var model
 
-    @State private var collections: [CollectionRecord] = []
-    @State private var stats: [String: CollectionStats] = [:]
-    @State private var memberIds: [String: [String]] = [:]
+    @State private var scenes: [CollectionRecord] = []
+    @State private var selectedId: String?
     @State private var creating = false
     @State private var newName = ""
 
     var body: some View {
         Group {
-            if collections.isEmpty {
+            if scenes.isEmpty {
                 ContentUnavailableView(
-                    "尚無 Collection", systemImage: "folder.badge.person.crop",
-                    description: Text("建立群組（例如同一個團隊），把人物加入後，掛在該群組的錄音辨識語者時只比對群組成員，更準確"))
+                    "尚無場景", systemImage: "square.stack.3d.up",
+                    description: Text(
+                        "場景是反覆發生的情境（每週會議、某門課、Podcast）。把錄音放進場景，場景會自動記住出現過的人物，辨識語者時優先比對他們。"
+                    ))
             } else {
-                List {
-                    ForEach(collections) { collection in
-                        Section(collection.name) {
-                            if let stat = stats[collection.id] {
-                                Text(
-                                    "\(stat.recordingCount) 錄音・\(TranscriptExporter.clockTime(stat.totalSeconds))・\(stat.totalCharCount) 字"
-                                )
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                HStack(spacing: 0) {
+                    List(selection: $selectedId) {
+                        ForEach(scenes) { scene in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(scene.name)
+                                Text("\(recordingCount(scene.id)) 段錄音")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            ForEach(model.persons) { person in
-                                Toggle(
-                                    person.name,
-                                    isOn: memberBinding(
-                                        collectionId: collection.id, personId: person.id)
-                                )
-                            }
-                            Button("刪除 Collection", role: .destructive) {
-                                Task {
-                                    try? await model.services.collections.delete(
-                                        id: collection.id)
-                                    await reload()
-                                }
-                            }
-                            .font(.caption)
+                            .tag(scene.id)
                         }
+                    }
+                    .frame(width: 200)
+                    Divider()
+                    if let scene = scenes.first(where: { $0.id == selectedId }) {
+                        SceneDetailView(scene: scene) {
+                            await reload()
+                        }
+                        .id(scene.id)
+                    } else {
+                        ContentUnavailableView(
+                            "選擇場景", systemImage: "square.stack.3d.up",
+                            description: Text("左側選一個場景查看成員與錄音"))
                     }
                 }
             }
         }
-        .navigationTitle("Collections")
+        .navigationTitle("場景")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     newName = ""
                     creating = true
                 } label: {
-                    Label("新增 Collection", systemImage: "folder.badge.plus")
+                    Label("新增場景", systemImage: "plus")
                 }
             }
         }
-        .alert("新增 Collection", isPresented: $creating) {
-            TextField("名稱（例如：產品團隊）", text: $newName)
+        .alert("新增場景", isPresented: $creating) {
+            TextField("名稱（例如：每週產品會議）", text: $newName)
             Button("取消", role: .cancel) {}
             Button("建立") {
                 Task {
                     guard !newName.isEmpty else { return }
-                    try? await model.services.collections.insert(
-                        CollectionRecord(name: newName))
+                    let scene = CollectionRecord(name: newName)
+                    try? await model.services.collections.insert(scene)
                     await reload()
+                    selectedId = scene.id
                 }
             }
+        } message: {
+            Text("場景會自動記住出現過的人物；第一段錄音會用全部人物辨識")
         }
-        .task { await reload() }
+        .task {
+            await reload()
+            if selectedId == nil { selectedId = scenes.first?.id }
+        }
     }
 
-    private func memberBinding(collectionId: String, personId: String) -> Binding<Bool> {
-        Binding(
-            get: { memberIds[collectionId]?.contains(personId) ?? false },
-            set: { included in
-                Task {
-                    var members = memberIds[collectionId] ?? []
-                    if included {
-                        if !members.contains(personId) { members.append(personId) }
-                    } else {
-                        members.removeAll { $0 == personId }
-                    }
-                    try? await model.services.collections.setMembers(
-                        collectionId: collectionId, personIds: members)
-                    memberIds[collectionId] = members
-                }
-            }
-        )
+    private func recordingCount(_ sceneId: String) -> Int {
+        model.recordings.count { $0.collectionId == sceneId }
     }
 
     private func reload() async {
-        collections = (try? await model.services.collections.list()) ?? []
+        scenes = (try? await model.services.collections.list()) ?? []
+        await model.reloadRecordings()
         await model.reloadPersons()
-        let allStats = (try? await model.services.stats.collectionStats()) ?? []
-        stats = Dictionary(uniqueKeysWithValues: allStats.map { ($0.collectionId, $0) })
-        for collection in collections {
-            memberIds[collection.id] =
-                (try? await model.services.collections.memberIds(collectionId: collection.id))
-                ?? []
+    }
+}
+
+// MARK: - 場景詳情
+
+private struct SceneDetailView: View {
+    @Environment(AppModel.self) private var model
+    let scene: CollectionRecord
+    let onChanged: () async -> Void
+
+    @State private var appearing: [CollectionRepository.AppearingMember] = []
+    @State private var preAddedIds: [String] = []
+    @State private var renaming = false
+    @State private var renameText = ""
+    @State private var confirmingDelete = false
+
+    private var recordings: [RecordingRecord] {
+        model.recordings.filter { $0.collectionId == scene.id }
+    }
+
+    private var appearingIds: Set<String> { Set(appearing.map(\.personId)) }
+    /// 只預加、還沒出現過的人
+    private var preAddedOnly: [String] {
+        preAddedIds.filter { !appearingIds.contains($0) }
+    }
+    /// 還能被預加的人
+    private var addablePersons: [PersonRecord] {
+        model.persons.filter {
+            !appearingIds.contains($0.id) && !preAddedIds.contains($0.id)
         }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                membersSection
+                recordingsSection
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task(id: scene.id) { await reloadDetail() }
+        .alert("重新命名場景", isPresented: $renaming) {
+            TextField("名稱", text: $renameText)
+            Button("取消", role: .cancel) {}
+            Button("儲存") {
+                Task {
+                    guard !renameText.isEmpty else { return }
+                    var updated = scene
+                    updated.name = renameText
+                    try? await model.services.collections.update(updated)
+                    await onChanged()
+                }
+            }
+        }
+        .confirmationDialog(
+            "刪除場景「\(scene.name)」？", isPresented: $confirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button("刪除場景", role: .destructive) {
+                Task {
+                    try? await model.services.collections.delete(id: scene.id)
+                    await onChanged()
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("錄音與人物都會保留，只解除歸屬關係。")
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(scene.name)
+                    .font(.title2.bold())
+                Text(
+                    "\(recordings.count) 段錄音・\(TranscriptExporter.clockTime(recordings.reduce(0) { $0 + $1.durationSeconds }))"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                renameText = scene.name
+                renaming = true
+            } label: {
+                Image(systemName: "pencil")
+            }
+            .help("重新命名")
+            Button(role: .destructive) {
+                confirmingDelete = true
+            } label: {
+                Image(systemName: "trash")
+            }
+            .help("刪除場景（錄音與人物保留）")
+        }
+        .buttonStyle(.borderless)
+    }
+
+    // MARK: 成員
+
+    private var membersSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("成員")
+                    .font(.headline)
+                Spacer()
+                if !addablePersons.isEmpty {
+                    Menu {
+                        ForEach(addablePersons) { person in
+                            Button(person.name) {
+                                Task { await preAdd(person.id) }
+                            }
+                        }
+                    } label: {
+                        Label("預先加入", systemImage: "person.badge.plus")
+                            .font(.caption)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("預先加入預期會出現的人（出現過的人會自動成為成員）")
+                }
+            }
+
+            if appearing.isEmpty && preAddedOnly.isEmpty {
+                Text("還沒有成員——把錄音放進場景並指派語者後，人物會自動出現在這裡")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)],
+                    alignment: .leading, spacing: 8
+                ) {
+                    ForEach(appearing, id: \.personId) { member in
+                        if let person = person(member.personId) {
+                            memberChip(
+                                person: person,
+                                caption: "出現於 \(member.recordingCount) 段錄音",
+                                removable: false)
+                        }
+                    }
+                    ForEach(preAddedOnly, id: \.self) { personId in
+                        if let person = person(personId) {
+                            memberChip(person: person, caption: "預先加入", removable: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func memberChip(
+        person: PersonRecord, caption: String, removable: Bool
+    ) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(personDisplayColor(person))
+                .frame(width: 9, height: 9)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(person.name)
+                    .font(.callout)
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if removable {
+                Button {
+                    Task { await removePreAdded(person.id) }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("移除預加（出現過的成員無法移除）")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    // MARK: 錄音
+
+    private var recordingsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("錄音")
+                    .font(.headline)
+                Spacer()
+                let candidates = model.recordings.filter { $0.collectionId != scene.id }
+                if !candidates.isEmpty {
+                    Menu {
+                        ForEach(candidates) { recording in
+                            Button(recording.title) {
+                                Task { await setCollection(recording, to: scene.id) }
+                            }
+                        }
+                    } label: {
+                        Label("加入錄音", systemImage: "plus")
+                            .font(.caption)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+            }
+
+            if recordings.isEmpty {
+                Text("還沒有錄音——從上方「加入錄音」或在錄音頁掛上此場景")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(recordings) { recording in
+                        HStack {
+                            Image(systemName: recording.sourceType == .live
+                                ? "mic.fill" : "doc.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(recording.title)
+                            Spacer()
+                            Text(TranscriptExporter.clockTime(recording.durationSeconds))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            .quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7)
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            model.sidebarSelection = .recording(recording.id)
+                        }
+                        .contextMenu {
+                            Button("開啟錄音") {
+                                model.sidebarSelection = .recording(recording.id)
+                            }
+                            Button("移出場景", role: .destructive) {
+                                Task { await setCollection(recording, to: nil) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 操作
+
+    private func person(_ id: String) -> PersonRecord? {
+        model.persons.first { $0.id == id }
+    }
+
+    private func reloadDetail() async {
+        appearing =
+            (try? await model.services.collections.appearingCounts(collectionId: scene.id))
+            ?? []
+        preAddedIds =
+            (try? await model.services.collections.memberIds(collectionId: scene.id)) ?? []
+    }
+
+    private func preAdd(_ personId: String) async {
+        var ids = preAddedIds
+        if !ids.contains(personId) { ids.append(personId) }
+        try? await model.services.collections.setMembers(
+            collectionId: scene.id, personIds: ids)
+        await reloadDetail()
+    }
+
+    private func removePreAdded(_ personId: String) async {
+        let ids = preAddedIds.filter { $0 != personId }
+        try? await model.services.collections.setMembers(
+            collectionId: scene.id, personIds: ids)
+        await reloadDetail()
+    }
+
+    private func setCollection(_ recording: RecordingRecord, to sceneId: String?) async {
+        guard var updated = try? await model.services.recordings.fetch(id: recording.id)
+        else { return }
+        updated.collectionId = sceneId
+        try? await model.services.recordings.update(updated)
+        await model.reloadRecordings()
+        await reloadDetail()
     }
 }

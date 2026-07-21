@@ -39,6 +39,29 @@ public struct CollectionRepository: Sendable {
         }
     }
 
+    /// 衍生成員的出現次數（場景詳情 UI 用：「出現於 N 段錄音」）。
+    public struct AppearingMember: Sendable, FetchableRecord, Codable {
+        public var personId: String
+        public var recordingCount: Int
+    }
+
+    public func appearingCounts(collectionId: String) async throws -> [AppearingMember] {
+        try await db.reader.read { database in
+            try AppearingMember.fetchAll(
+                database,
+                sql: """
+                    SELECT c.personId AS personId,
+                           COUNT(DISTINCT c.recordingId) AS recordingCount
+                    FROM speaker_clusters c
+                    JOIN recordings r ON r.id = c.recordingId
+                    WHERE r.collectionId = ? AND c.personId IS NOT NULL
+                      AND c.assignmentMethod IN ('auto','manual')
+                    GROUP BY c.personId
+                    """,
+                arguments: [collectionId])
+        }
+    }
+
     public func setMembers(collectionId: String, personIds: [String]) async throws {
         try await db.writer.write { database in
             try database.execute(

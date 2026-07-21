@@ -23,7 +23,7 @@ struct StatsView: View {
                     Text("每人發言量")
                         .font(.headline)
                     Spacer()
-                    Picker("Collection", selection: $selectedCollectionId) {
+                    Picker("場景", selection: $selectedCollectionId) {
                         Text("全部").tag(String?.none)
                         ForEach(collections) { collection in
                             Text(collection.name).tag(String?.some(collection.id))

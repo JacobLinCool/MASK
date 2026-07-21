@@ -276,10 +276,10 @@ struct RecordingDetailView: View {
                 }
             } label: {
                 Label(
-                    collections.first { $0.id == recording.collectionId }?.name ?? "Collection",
-                    systemImage: "folder")
+                    collections.first { $0.id == recording.collectionId }?.name ?? "場景",
+                    systemImage: "square.stack.3d.up")
             }
-            .help("掛上 collection 後，語者辨識只比對群組成員")
+            .help("掛上場景後，語者辨識優先比對場景成員（場景會自動記住出現過的人）")
         }
         ToolbarItem {
             Menu {

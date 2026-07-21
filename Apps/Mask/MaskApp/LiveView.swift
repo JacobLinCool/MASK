@@ -1,10 +1,13 @@
 import MaskCore
+import MaskData
 import SwiftUI
 
 /// 即時錄音：VAD＋Smart Turn 語意斷句，逐 turn 出現轉錄卡片。
 struct LiveView: View {
     @Environment(AppModel.self) private var model
     @State private var selectedSource: LiveAudioSource = .microphone
+    @State private var scenes: [CollectionRecord] = []
+    @State private var selectedSceneId: String?
 
     private var isActive: Bool {
         model.liveState != .idle && model.liveState != .done
@@ -35,6 +38,9 @@ struct LiveView: View {
             }
         }
         .navigationTitle("即時錄音")
+        .task {
+            scenes = (try? await model.services.collections.list()) ?? []
+        }
     }
 
     private var header: some View {
@@ -47,10 +53,22 @@ struct LiveView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(sourceHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Text(sourceHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if !scenes.isEmpty {
+                        Picker("場景", selection: $selectedSceneId) {
+                            Text("（無場景）").tag(String?.none)
+                            ForEach(scenes) { scene in
+                                Text(scene.name).tag(String?.some(scene.id))
+                            }
+                        }
+                        .fixedSize()
+                        .help("掛上場景後，即時語者辨識優先比對場景成員，存檔的錄音也會歸入場景")
+                    }
+                }
             }
             HStack(spacing: 16) {
                 Button {
@@ -58,7 +76,8 @@ struct LiveView: View {
                         if isActive {
                             await model.stopLive()
                         } else {
-                            await model.startLive(source: selectedSource)
+                            await model.startLive(
+                                source: selectedSource, collectionId: selectedSceneId)
                         }
                     }
                 } label: {

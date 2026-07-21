@@ -26,7 +26,7 @@ struct RootView: View {
                         Label("人物", systemImage: "person.2")
                     }
                     NavigationLink(value: AppModel.SidebarSelection.collections) {
-                        Label("Collections", systemImage: "folder.badge.person.crop")
+                        Label("場景", systemImage: "square.stack.3d.up")
                     }
                     NavigationLink(value: AppModel.SidebarSelection.stats) {
                         Label("統計", systemImage: "chart.bar")

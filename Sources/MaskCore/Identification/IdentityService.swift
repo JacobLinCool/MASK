@@ -169,11 +169,20 @@ public struct IdentityService: Sendable {
         try await recomputeCentroid(personId: targetId)
     }
 
-    /// 比對候選：collection 有值 → 成員；否則全部未封存人物（需有 centroid）。
+    /// 比對候選。場景（collection）＝衍生成員（曾在場景錄音中被確認的人）∪ 預先加入者；
+    /// 場景還沒有任何成員（第一段錄音）→ fallback 全部人物，之後場景自動收斂。
+    /// 無場景 → 全部未封存人物。皆需有 centroid。
     public func matchCandidates(collectionId: String?) async throws -> [PersonMatcher.Candidate] {
         let pool: [PersonRecord]
         if let collectionId {
-            pool = try await persons.members(ofCollection: collectionId)
+            let derived = try await persons.appearing(inCollection: collectionId)
+            let preAdded = try await persons.members(ofCollection: collectionId)
+            var seen = Set<String>()
+            var combined: [PersonRecord] = []
+            for person in derived + preAdded where seen.insert(person.id).inserted {
+                combined.append(person)
+            }
+            pool = combined.isEmpty ? try await persons.list() : combined
         } else {
             pool = try await persons.list()
         }

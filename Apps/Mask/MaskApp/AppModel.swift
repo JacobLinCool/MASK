@@ -220,11 +220,11 @@ final class AppModel {
 
     // MARK: - 即時錄音
 
-    func startLive(source: LiveAudioSource = .microphone) async {
+    func startLive(source: LiveAudioSource = .microphone, collectionId: String? = nil) async {
         liveError = nil
         liveTurns = []
         do {
-            _ = try await live.start(collectionId: nil, source: source)
+            _ = try await live.start(collectionId: collectionId, source: source)
             guard let events = await live.subscribe() else { return }
             Task {
                 for await event in events {
