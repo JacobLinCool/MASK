@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MaskCore
 import MaskData
@@ -42,6 +43,7 @@ final class AppModel {
     var initError: String?
     /// 摘要抽屜開闔（放 AppModel 讓 RootView 能協調側欄收合）
     var summaryVisible = false
+    var summaryProvider: SummaryProvider = .local
 
     var selectedRecordingId: String? {
         get {
@@ -103,11 +105,60 @@ final class AppModel {
             // 舊資料的人物補上持久配色（冪等）
             try? await self.services.identity.ensurePersonColors()
             await self.reloadPersons()
+            await self.loadSummaryProvider()
             // 清掉過去刪除洩漏的孤兒音訊/peaks 檔
             try? await self.services.cleanupOrphanFiles()
         }
         Task {
             await self.startServer()
+        }
+    }
+
+    private func loadSummaryProvider() async {
+        let raw = try? await services.settings.get(SettingsRepository.Key.summaryProvider)
+        summaryProvider = raw.flatMap(SummaryProvider.init(rawValue:)) ?? .local
+    }
+
+    func setSummaryProvider(_ provider: SummaryProvider) {
+        summaryProvider = provider
+        Task {
+            try? await services.settings.set(
+                SettingsRepository.Key.summaryProvider, provider.rawValue)
+        }
+    }
+
+    var canGenerateSummary: Bool {
+        switch summaryProvider {
+        case .local: return services.summaryEngineAvailable
+        case .codex: return serverPort != nil
+        }
+    }
+
+    /// 依設定啟動內建或 Codex 摘要；Codex deep link 只預填 prompt，送出仍由使用者確認。
+    func generateSummary(recordingId: String, template: SummaryTemplate) async throws -> String {
+        switch summaryProvider {
+        case .local:
+            return try await services.orchestrator.enqueueSummarize(
+                recordingId: recordingId, template: template)
+        case .codex:
+            guard let serverPort,
+                let baseURL = URL(string: "http://127.0.0.1:\(serverPort)")
+            else {
+                throw MaskError.liveSession(String(localized: "本機 HTTP server 尚未啟動"))
+            }
+            let launch = try await services.codexSummaries.start(
+                recordingId: recordingId, template: template)
+            guard let deepLink = launch.deepLink(baseURL: baseURL),
+                NSWorkspace.shared.open(deepLink)
+            else {
+                try? await services.codexSummaries.fail(
+                    jobId: launch.jobId,
+                    token: launch.capabilityToken,
+                    failure: CodexSummaryFailure(message: String(localized: "無法開啟 Codex App")))
+                throw MaskError.liveSession(
+                    String(localized: "無法開啟 Codex App，請確認已安裝最新版 ChatGPT/Codex"))
+            }
+            return launch.jobId
         }
     }
 
@@ -125,7 +176,7 @@ final class AppModel {
             self.server = server
             self.serverPort = await server.boundPort
         } catch {
-            initError = "HTTP server 啟動失敗：\(error.localizedDescription)"
+            initError = String(localized: "HTTP server 啟動失敗：\(error.localizedDescription)")
         }
     }
 
@@ -135,7 +186,7 @@ final class AppModel {
         do {
             recordings = try await services.recordings.list()
         } catch {
-            initError = "讀取錄音列表失敗：\(error.localizedDescription)"
+            initError = String(localized: "讀取錄音列表失敗：\(error.localizedDescription)")
         }
     }
 
@@ -169,7 +220,7 @@ final class AppModel {
             }
             await reloadRecordings()
         } catch {
-            initError = "刪除失敗：\(error.localizedDescription)"
+            initError = String(localized: "刪除失敗：\(error.localizedDescription)")
         }
     }
 
@@ -183,7 +234,7 @@ final class AppModel {
             speakersCache.removeValue(forKey: recordingId)
             await reloadPersons()
         } catch {
-            initError = "指派失敗：\(error.localizedDescription)"
+            initError = String(localized: "指派失敗：\(error.localizedDescription)")
         }
     }
 
@@ -306,7 +357,7 @@ final class AppModel {
             await reloadRecordings()
             selectedRecordingId = recordingId
         } catch {
-            initError = "無法建立轉錄任務：\(error.localizedDescription)"
+            initError = String(localized: "無法建立轉錄任務：\(error.localizedDescription)")
         }
     }
 
@@ -320,7 +371,7 @@ final class AppModel {
                 state: .queued, fraction: 0, detail: nil, recordingId: recording.id)
             jobForRecording[recording.id] = jobId
         } catch {
-            initError = "無法建立辨識任務：\(error.localizedDescription)"
+            initError = String(localized: "無法建立辨識任務：\(error.localizedDescription)")
         }
     }
 
@@ -332,7 +383,7 @@ final class AppModel {
                 state: .queued, fraction: 0, detail: nil, recordingId: recording.id)
             jobForRecording[recording.id] = jobId
         } catch {
-            initError = "無法建立後處理任務：\(error.localizedDescription)"
+            initError = String(localized: "無法建立後處理任務：\(error.localizedDescription)")
         }
     }
 

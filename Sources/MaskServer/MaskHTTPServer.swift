@@ -298,6 +298,7 @@ public actor MaskHTTPServer {
 
         // 摘要
         await registerSummaryRoutes(on: server)
+        await registerCodexSummaryRoutes(on: server)
 
         // 即時錄音（有注入 live controller 才掛）
         await registerLiveRoutes(on: server, live: live)
@@ -323,6 +324,15 @@ public actor MaskHTTPServer {
                 return try await handler(request)
             } catch let error as APIError {
                 return Self.errorResponse(error)
+            } catch let error as CodexSummaryBridgeError {
+                switch error {
+                case .unauthorized:
+                    return Self.errorResponse(.unauthorized)
+                case .sessionNotFound(let jobId):
+                    return Self.errorResponse(.notFound("Codex 摘要工作 \(jobId)"))
+                case .invalidContent(let message):
+                    return Self.errorResponse(.badRequest(message))
+                }
             } catch let error as MaskError {
                 return Self.json(
                     ErrorDTO(error: error.errorDescription ?? "\(error)"), status: .badRequest)

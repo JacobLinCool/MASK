@@ -44,14 +44,33 @@ private struct GeneralSettingsTab: View {
                 }
                 if let serverPort = model.serverPort {
                     LabeledContent("目前狀態") {
-                        Text("http://127.0.0.1:\(serverPort)・API 文件 /docs")
+                        Text(verbatim:
+                            "http://127.0.0.1:\(serverPort) · \(String(localized: "API 文件")) /docs"
+                        )
                             .textSelection(.enabled)
                     }
                 }
             }
 
+            Section("摘要生成") {
+                Picker(
+                    "引擎",
+                    selection: Binding(
+                        get: { model.summaryProvider },
+                        set: { model.setSummaryProvider($0) })
+                ) {
+                    ForEach(SummaryProvider.allCases) { provider in
+                        Text(provider.displayName).tag(provider)
+                    }
+                }
+                Text(summaryProviderDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("語者辨識門檻") {
-                LabeledContent(String(format: "自動指派 ≥ %.2f", autoThreshold)) {
+                LabeledContent(String(
+                    format: String(localized: "自動指派 ≥ %.2f"), autoThreshold)) {
                     Slider(value: $autoThreshold, in: 0.5...0.8) { editing in
                         if !editing {
                             save(
@@ -60,7 +79,8 @@ private struct GeneralSettingsTab: View {
                         }
                     }
                 }
-                LabeledContent(String(format: "顯示建議 ≥ %.2f", suggestThreshold)) {
+                LabeledContent(String(
+                    format: String(localized: "顯示建議 ≥ %.2f"), suggestThreshold)) {
                     Slider(value: $suggestThreshold, in: 0.3...0.65) { editing in
                         if !editing {
                             save(
@@ -76,6 +96,15 @@ private struct GeneralSettingsTab: View {
         }
         .formStyle(.grouped)
         .task { await load() }
+    }
+
+    private var summaryProviderDetail: String {
+        switch model.summaryProvider {
+        case .local:
+            return String(localized: "完全離線，使用本機 MLX 模型；首次生成需下載約 8.5GB。")
+        case .codex:
+            return String(localized: "不需下載摘要模型。會開啟 Codex 並把逐字稿交由你的 OpenAI/Codex 方案處理；音訊檔仍只留在 Mac。")
+        }
     }
 
     private func load() async {
@@ -122,7 +151,8 @@ private struct ModelSettingsTab: View {
                         Spacer()
                         Text(
                             info.downloaded
-                                ? String(format: "%.0f MB", info.sizeMB) : "未下載"
+                                ? String(format: "%.0f MB", info.sizeMB)
+                                : String(localized: "未下載")
                         )
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -174,21 +204,25 @@ private struct AboutTab: View {
                     .font(.headline)
 
                 attribution(
-                    "MOSS-Transcribe-Diarize", "OpenMOSS Team — 轉錄＋語者分割模型")
+                    "MOSS-Transcribe-Diarize",
+                    String(localized: "OpenMOSS Team — 轉錄＋語者分割模型"))
                 attribution(
-                    "mlx-audio-swift", "Prince Canuma（MIT）— MLX 音訊模型框架")
+                    "mlx-audio-swift",
+                    String(localized: "Prince Canuma（MIT）— MLX 音訊模型框架"))
                 attribution(
-                    "WeSpeaker 聲紋模型（FluidAudio 轉換）",
-                    "CC-BY-4.0 — 語者 embedding；FluidAudio SDK（Apache 2.0）")
-                attribution("Smart Turn v3", "Pipecat（BSD-2-Clause）— 語意斷句")
+                    String(localized: "WeSpeaker 聲紋模型（FluidAudio 轉換）"),
+                    String(localized: "CC-BY-4.0 — 語者 embedding；FluidAudio SDK（Apache 2.0）"))
+                attribution(
+                    "Smart Turn v3", String(localized: "Pipecat（BSD-2-Clause）— 語意斷句"))
                 attribution(
                     "Ternary-Bonsai-27B",
-                    "prism-ml（Apache 2.0）— 摘要與智慧格式化（Qwen3.6-27B 2-bit、thinking）")
-                attribution("Silero VAD", "Silero Team — 語音活動偵測")
-                attribution("SwiftyOpenCC / OpenCC", "MIT / Apache 2.0 — 簡繁轉換")
-                attribution("FlyingFox", "Simon Whitty（MIT）— HTTP server")
-                attribution("GRDB.swift", "Gwendal Roué（MIT）— SQLite")
-                attribution("MLX / mlx-swift", "Apple（MIT）— 陣列運算框架")
+                    String(localized: "prism-ml（Apache 2.0）— 摘要與智慧格式化（Qwen3.6-27B 2-bit、thinking）"))
+                attribution("Silero VAD", String(localized: "Silero Team — 語音活動偵測"))
+                attribution(
+                    "SwiftyOpenCC / OpenCC", String(localized: "MIT / Apache 2.0 — 簡繁轉換"))
+                attribution("FlyingFox", "Simon Whitty (MIT) — HTTP server")
+                attribution("GRDB.swift", "Gwendal Roué (MIT) — SQLite")
+                attribution("MLX / mlx-swift", String(localized: "Apple（MIT）— 陣列運算框架"))
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)

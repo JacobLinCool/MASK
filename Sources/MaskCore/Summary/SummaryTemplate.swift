@@ -10,22 +10,25 @@ public enum SummaryTemplate: String, Sendable, CaseIterable, Codable, Identifiab
 
     public var displayName: String {
         switch self {
-        case .meetingMinutes: return "會議紀錄"
-        case .tldr: return "重點摘要"
-        case .perSpeaker: return "每人觀點"
+        case .meetingMinutes: return String(localized: "會議紀錄")
+        case .tldr: return String(localized: "重點摘要")
+        case .perSpeaker: return String(localized: "每人觀點")
         }
     }
 
     public var detail: String {
         switch self {
-        case .meetingMinutes: return "決議、行動項目（含負責人）、待辦與下次議題"
-        case .tldr: return "三句話總結＋重點條列"
-        case .perSpeaker: return "每位發言者的立場、主要論點與提問"
+        case .meetingMinutes:
+            return String(localized: "決議、行動項目（含負責人）、待辦與下次議題")
+        case .tldr:
+            return String(localized: "三句話總結＋重點條列")
+        case .perSpeaker:
+            return String(localized: "每位發言者的立場、主要論點與提問")
         }
     }
 
     /// reduce 階段（最終輸出）的指示。
-    var reduceInstructions: String {
+    public var reduceInstructions: String {
         switch self {
         case .meetingMinutes:
             return """

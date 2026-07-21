@@ -42,7 +42,7 @@ struct SummaryDrawer: View {
             if isGenerating {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: progressValue)
-                    Text(progressText ?? "生成中…")
+                    Text(progressText ?? String(localized: "生成中…"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -62,6 +62,11 @@ struct SummaryDrawer: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Text(current.engine)
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
                     Spacer()
                     Button {
                         copyToClipboard(current.content)
@@ -99,12 +104,16 @@ struct SummaryDrawer: View {
                         .foregroundStyle(.secondary)
                     Text("還沒有「\(selectedTemplate.displayName)」")
                         .foregroundStyle(.secondary)
-                    Button("生成") {
+                    Button(
+                        model.summaryProvider == .codex
+                            ? String(localized: "使用 Codex 生成")
+                            : String(localized: "生成")
+                    ) {
                         Task { await generate() }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!model.services.summaryEngineAvailable)
-                    Text("本地模型深度生成（含思考過程，約 2–4 分鐘；首次會下載約 8.5GB）")
+                    .disabled(!model.canGenerateSummary)
+                    Text(generationHint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -122,6 +131,15 @@ struct SummaryDrawer: View {
         .task { await reload() }
     }
 
+    private var generationHint: String {
+        switch model.summaryProvider {
+        case .local:
+            return String(localized: "本地模型深度生成（約 2–4 分鐘；首次會下載約 8.5GB）")
+        case .codex:
+            return String(localized: "開啟 Codex 並預填工作；請在 Codex 按下送出，進度會即時回到這裡")
+        }
+    }
+
     private func reload() async {
         let records = (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
         summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
@@ -135,7 +153,7 @@ struct SummaryDrawer: View {
             }
             isGenerating = true
             progressValue = active.progress
-            progressText = "生成中…"
+            progressText = String(localized: "生成中…")
             defer { isGenerating = false }
             await follow(jobId: active.id)
         }
@@ -145,11 +163,11 @@ struct SummaryDrawer: View {
         errorMessage = nil
         isGenerating = true
         progressValue = 0
-        progressText = "排隊中…"
+        progressText = String(localized: "排隊中…")
         streamingText = ""
         defer { isGenerating = false }
         do {
-            let jobId = try await model.services.orchestrator.enqueueSummarize(
+            let jobId = try await model.generateSummary(
                 recordingId: recording.id, template: selectedTemplate)
             await follow(jobId: jobId)
         } catch {
@@ -160,12 +178,16 @@ struct SummaryDrawer: View {
     /// 跟隨任務事件到終態（訂閱後再確認一次終態，避免訂閱前就完成的競態）。
     private func follow(jobId: String) async {
         let stream = await model.services.events.subscribe()
-        if let job = try? await model.services.jobs.fetch(id: jobId), job.state.isTerminal {
-            if job.state == .failed { errorMessage = job.error }
-            let records =
-                (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
-            summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
-            return
+        if let job = try? await model.services.jobs.fetch(id: jobId) {
+            progressValue = job.progress
+            if let stage = job.stage { progressText = stage }
+            if job.state.isTerminal {
+                if job.state == .failed { errorMessage = job.error }
+                let records =
+                    (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
+                summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
+                return
+            }
         }
         for await event in stream {
             guard event.jobId == jobId else { continue }

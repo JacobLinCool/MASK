@@ -81,7 +81,8 @@ private struct TestEnvironment {
     }
 
     func request(
-        _ method: String, _ path: String, body: Data? = nil, authorized: Bool = true
+        _ method: String, _ path: String, body: Data? = nil, authorized: Bool = true,
+        bearerToken: String? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
         request.httpMethod = method
@@ -89,7 +90,9 @@ private struct TestEnvironment {
         if body != nil {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        if authorized, let token {
+        if let bearerToken {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        } else if authorized, let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -313,5 +316,60 @@ struct MaskHTTPServerTests {
         let (docsData, docsResponse) = try await env.request("GET", "docs", authorized: false)
         #expect(docsResponse.statusCode == 200)
         #expect(String(decoding: docsData, as: UTF8.self).contains("MASK API"))
+    }
+
+    @Test("Codex 摘要 callback：短效 token、進度與完成結果")
+    func codexSummaryCallbacks() async throws {
+        let env = try await TestEnvironment.start(token: "global-secret")
+        defer { Task { await env.cleanup() } }
+
+        let recording = RecordingRecord(title: "Codex 測試會議", sourceType: .file)
+        try await env.services.recordings.insert(recording)
+        let transcript = TranscriptRecord(recordingId: recording.id, engine: "test")
+        try await env.services.transcripts.insertTranscript(
+            transcript,
+            segments: [
+                SegmentRecord(
+                    transcriptId: transcript.id, idx: 0, startTime: 0, endTime: 2,
+                    textRaw: "今天完成 callback", localSpeakerLabel: "S01")
+            ])
+        let launch = try await env.services.codexSummaries.start(
+            recordingId: recording.id, template: .tldr)
+        let root = "v1/codex/summary-jobs/\(launch.jobId)"
+
+        let (_, rejected) = try await env.request(
+            "GET", "\(root)/context", authorized: false, bearerToken: "wrong")
+        #expect(rejected.statusCode == 401)
+
+        let (contextData, contextResponse) = try await env.request(
+            "GET", "\(root)/context", authorized: false,
+            bearerToken: launch.capabilityToken)
+        #expect(contextResponse.statusCode == 200)
+        let context = try JSONDecoder().decode(CodexSummaryContext.self, from: contextData)
+        #expect(context.recordingTitle == "Codex 測試會議")
+        #expect(context.transcript.first?.contains("今天完成 callback") == true)
+
+        let progressBody = try JSONEncoder().encode(
+            CodexSummaryProgress(fraction: 0.6, detail: "比較不同發言者"))
+        let (_, progressResponse) = try await env.request(
+            "POST", "\(root)/progress", body: progressBody, authorized: false,
+            bearerToken: launch.capabilityToken)
+        #expect(progressResponse.statusCode == 200)
+
+        let completeBody = try JSONEncoder().encode(
+            CodexSummaryCompletion(content: "## 重點\n- callback 已完成"))
+        let (_, completeResponse) = try await env.request(
+            "POST", "\(root)/complete", body: completeBody, authorized: false,
+            bearerToken: launch.capabilityToken)
+        #expect(completeResponse.statusCode == 200)
+        let summary = try await env.services.summaries.fetch(
+            recordingId: recording.id, template: SummaryTemplate.tldr.rawValue)
+        #expect(summary?.engine == "Codex")
+        #expect(summary?.content.contains("callback 已完成") == true)
+
+        let (_, expired) = try await env.request(
+            "GET", "\(root)/context", authorized: false,
+            bearerToken: launch.capabilityToken)
+        #expect(expired.statusCode == 404)
     }
 }
