@@ -62,6 +62,10 @@ public actor JobOrchestrator {
     private var isProcessing = false
     private let settings: SettingsRepository
 
+    /// 重跑辨識時，新分群併回人工 cluster 的最低 cosine（同錄音同語者 ~0.99、
+    /// 同麥克風不同人 ~0.48——兩側 margin 都很大）。
+    static let manualAbsorbThreshold = 0.8
+
     public init(
         database: AppDatabase,
         engine: any TranscriptionEngine,
@@ -440,7 +444,20 @@ public actor JobOrchestrator {
 
         // clustering ＋ 比對
         try await transition(jobId, to: .identifying, progress: identifyRange.lowerBound)
+        // 人工指派的 cluster 保留；重跑的新分群若與其聲紋高度相似（同錄音同語者
+        // 重算的 centroid 幾乎相同）就「併回」而非另開新 cluster——否則每重跑一次
+        // 同一個人就會分裂出一張新 chip
+        let manualClusters = try await speakers.clusters(recordingId: recordingId)
+            .filter { $0.assignmentMethod == .manual }
         try await speakers.deleteNonManualClusters(recordingId: recordingId)
+
+        // 每（chunkIndex, label）組的 raw 講話秒數（決定代表標籤與 totalSeconds，與逐字稿一致）
+        var speechByGroup: [String: Double] = [:]
+        for segment in segments {
+            guard let label = segment.localSpeakerLabel else { continue }
+            speechByGroup["\(segment.chunkIndex)|\(label)", default: 0] +=
+                segment.endTime - segment.startTime
+        }
 
         var groupMap: [String: SpeakerClusterer.GroupInput] = [:]
         for (window, vector) in windowVectors {
@@ -448,7 +465,8 @@ public actor JobOrchestrator {
             var group =
                 groupMap[key]
                 ?? SpeakerClusterer.GroupInput(
-                    chunkIndex: window.chunkIndex, label: window.label, embeddings: [])
+                    chunkIndex: window.chunkIndex, label: window.label, embeddings: [],
+                    speechSeconds: speechByGroup[key] ?? 0)
             group.embeddings.append((vector, window.seconds))
             groupMap[key] = group
         }
@@ -456,10 +474,70 @@ public actor JobOrchestrator {
         let candidates = try await identity.matchCandidates(collectionId: recording.collectionId)
         let thresholds = await identity.thresholds()
 
-        for (index, cluster) in clusters.enumerated() {
+        // 新分群分流：能併回人工 cluster 的就併回，其餘才是真正的新 cluster。
+        // 同塊互斥照樣遵守：一個人工 cluster 不吸收同一 chunk 的兩個分群。
+        struct Absorption {
+            let record: SpeakerClusterRecord
+            let centroid: [Float]
+            var absorbed: [SpeakerClusterer.Cluster] = []
+            var chunks: Set<Int> = []
+        }
+        var absorptions: [Absorption] = manualClusters.compactMap { record in
+            guard let data = record.centroid,
+                let vector = EmbeddingCodec.decode(data, dims: record.dims ?? 256)
+            else { return nil }
+            return Absorption(record: record, centroid: vector)
+        }
+        var newClusters: [SpeakerClusterer.Cluster] = []
+        for cluster in clusters {
+            let clusterChunks = Set(cluster.members.map(\.chunkIndex))
+            let best =
+                absorptions.indices
+                .filter { absorptions[$0].chunks.isDisjoint(with: clusterChunks) }
+                .map { ($0, VectorMath.cosine(cluster.centroid, absorptions[$0].centroid)) }
+                .filter { $0.1 >= Self.manualAbsorbThreshold }
+                .max { $0.1 < $1.1 }
+            if let (index, _) = best {
+                absorptions[index].absorbed.append(cluster)
+                absorptions[index].chunks.formUnion(clusterChunks)
+            } else {
+                newClusters.append(cluster)
+            }
+        }
+
+        var usedLabels: [String: Int] = [:]  // 代表標籤去重（多塊跨塊同名時加序號）
+        func dedupedLabel(_ base: String) -> String {
+            let count = (usedLabels[base] ?? 0) + 1
+            usedLabels[base] = count
+            return count == 1 ? base : "\(base)·\(count)"
+        }
+
+        // 併回：segments 指回人工 cluster、刷新統計與標籤（personId／manual 不動）
+        for absorption in absorptions where !absorption.absorbed.isEmpty {
+            for cluster in absorption.absorbed {
+                for member in cluster.members {
+                    try await speakers.assignGroup(
+                        transcriptId: transcriptId,
+                        chunkIndex: member.chunkIndex,
+                        label: member.label,
+                        clusterId: absorption.record.id)
+                }
+            }
+            let main = absorption.absorbed.max { $0.totalSeconds < $1.totalSeconds }!
+            let centroid = VectorMath.weightedMean(
+                absorption.absorbed.map { ($0.centroid, max($0.totalSeconds, 0.1)) })
+            try await speakers.updateClusterStats(
+                clusterId: absorption.record.id,
+                displayLabel: dedupedLabel(main.representativeLabel),
+                totalSeconds: absorption.absorbed.reduce(0) { $0 + $1.totalSeconds },
+                centroid: EmbeddingCodec.encode(centroid),
+                dims: centroid.count)
+        }
+
+        for cluster in newClusters {
             let record = SpeakerClusterRecord(
                 recordingId: recordingId,
-                displayLabel: "語者 \(index + 1)",
+                displayLabel: dedupedLabel(cluster.representativeLabel),
                 centroid: EmbeddingCodec.encode(cluster.centroid),
                 dims: cluster.centroid.count,
                 totalSeconds: cluster.totalSeconds

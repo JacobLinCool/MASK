@@ -65,6 +65,22 @@ public struct SpeakerRepository: Sendable {
         }
     }
 
+    /// 重跑辨識時刷新既有（人工指派）cluster 的統計與代表標籤（personId 與指派方式不動）。
+    public func updateClusterStats(
+        clusterId: String, displayLabel: String, totalSeconds: Double,
+        centroid: Data, dims: Int
+    ) async throws {
+        try await db.writer.write {
+            try $0.execute(
+                sql: """
+                    UPDATE speaker_clusters
+                    SET displayLabel = ?, totalSeconds = ?, centroid = ?, dims = ?
+                    WHERE id = ?
+                    """,
+                arguments: [displayLabel, totalSeconds, centroid, dims, clusterId])
+        }
+    }
+
     public func updateAssignment(
         clusterId: String,
         personId: String?,

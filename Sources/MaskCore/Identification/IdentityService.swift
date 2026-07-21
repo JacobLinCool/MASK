@@ -1,0 +1,168 @@
+import Foundation
+import MaskData
+
+/// 人物身分操作：人工指派 cluster、voiceprint 回寫、centroid 重算、合併、建議重評。
+public struct IdentityService: Sendable {
+    private let persons: PersonRepository
+    private let speakers: SpeakerRepository
+    private let recordings: RecordingRepository
+    private let collections: CollectionRepository
+    private let settings: SettingsRepository
+
+    public init(_ database: AppDatabase) {
+        self.persons = PersonRepository(database)
+        self.speakers = SpeakerRepository(database)
+        self.recordings = RecordingRepository(database)
+        self.collections = CollectionRepository(database)
+        self.settings = SettingsRepository(database)
+    }
+
+    public func thresholds() async -> PersonMatcher.Thresholds {
+        let auto =
+            (try? await settings.double(
+                SettingsRepository.Key.identifyAutoThreshold, default: 0.62)) ?? 0.62
+        let suggest =
+            (try? await settings.double(
+                SettingsRepository.Key.identifySuggestThreshold, default: 0.50)) ?? 0.50
+        return PersonMatcher.Thresholds(auto: auto, margin: 0.08, suggest: suggest)
+    }
+
+    /// 人工把 cluster 指派給人物（personId），或用 newPersonName 建新人物。
+    /// 回寫 voiceprints 並重算 centroid；之後重評同錄音其他 suggested cluster。
+    @discardableResult
+    public func assign(
+        clusterId: String, personId: String?, newPersonName: String?
+    ) async throws -> String {
+        guard let cluster = try await speakers.fetchCluster(id: clusterId) else {
+            throw MaskError.jobNotFound("cluster \(clusterId)")
+        }
+
+        let targetPersonId: String
+        if let personId {
+            targetPersonId = personId
+        } else if let newPersonName, !newPersonName.isEmpty {
+            let person = PersonRecord(name: newPersonName)
+            try await persons.insert(person)
+            targetPersonId = person.id
+        } else {
+            throw MaskError.jobNotFound("需要 personId 或 newPersonName")
+        }
+
+        try await speakers.updateAssignment(
+            clusterId: clusterId, personId: targetPersonId, method: .manual, confidence: nil)
+        try await addVoiceprints(from: cluster, personId: targetPersonId)
+        try await recomputeCentroid(personId: targetPersonId)
+        try await reevaluateSuggestions(
+            recordingId: cluster.recordingId, excluding: clusterId)
+        return targetPersonId
+    }
+
+    /// 解除指派（回到未知）。
+    public func unassign(clusterId: String) async throws {
+        try await speakers.updateAssignment(
+            clusterId: clusterId, personId: nil, method: nil, confidence: nil)
+    }
+
+    /// 從 cluster 挑至多 5 個「最長且最靠近 centroid」的視窗 embedding 寫入 voiceprints。
+    func addVoiceprints(from cluster: SpeakerClusterRecord, personId: String) async throws {
+        let rows = try await speakers.embeddingRows(clusterId: cluster.id)
+        guard !rows.isEmpty else { return }
+        let centroid = cluster.centroid.flatMap {
+            EmbeddingCodec.decode($0, dims: cluster.dims ?? 256)
+        }
+        let ranked = rows.sorted { lhs, rhs in
+            guard let centroid,
+                let lhsVector = EmbeddingCodec.decode(lhs.embedding, dims: lhs.dims),
+                let rhsVector = EmbeddingCodec.decode(rhs.embedding, dims: rhs.dims)
+            else { return lhs.windowSeconds > rhs.windowSeconds }
+            let lhsScore = VectorMath.cosine(lhsVector, centroid) + lhs.windowSeconds / 20
+            let rhsScore = VectorMath.cosine(rhsVector, centroid) + rhs.windowSeconds / 20
+            return lhsScore > rhsScore
+        }
+        let selected = ranked.prefix(5).map { row in
+            VoiceprintRecord(
+                personId: personId,
+                embedding: row.embedding,
+                dims: row.dims,
+                sourceSegmentId: row.segmentId,
+                sourceRecordingId: cluster.recordingId,
+                quality: row.windowSeconds
+            )
+        }
+        try await persons.addVoiceprints(Array(selected))
+    }
+
+    /// person centroid ＝ 全部 voiceprints 的 quality 加權 normalized mean（可審計、可 undo）。
+    public func recomputeCentroid(personId: String) async throws {
+        let prints = try await persons.voiceprints(personId: personId)
+        guard !prints.isEmpty else {
+            try await persons.setCentroid(personId: personId, centroid: nil, dims: nil)
+            return
+        }
+        let items = prints.compactMap { print -> (vector: [Float], weight: Double)? in
+            guard let vector = EmbeddingCodec.decode(print.embedding, dims: print.dims) else {
+                return nil
+            }
+            return (vector, max(print.quality, 0.1))
+        }
+        let centroid = VectorMath.weightedMean(items)
+        try await persons.setCentroid(
+            personId: personId,
+            centroid: EmbeddingCodec.encode(centroid),
+            dims: centroid.count)
+    }
+
+    /// 確認一位後，同錄音其餘 suggested／未知 cluster 用最新 centroid 重比對。
+    public func reevaluateSuggestions(recordingId: String, excluding: String? = nil) async throws {
+        guard let recording = try await recordings.fetch(id: recordingId) else { return }
+        let candidates = try await matchCandidates(collectionId: recording.collectionId)
+        guard !candidates.isEmpty else { return }
+        let thresholds = await thresholds()
+
+        for cluster in try await speakers.clusters(recordingId: recordingId) {
+            guard cluster.id != excluding,
+                cluster.assignmentMethod != .manual,
+                let centroidData = cluster.centroid,
+                let centroid = EmbeddingCodec.decode(centroidData, dims: cluster.dims ?? 256)
+            else { continue }
+            switch PersonMatcher.match(
+                centroid: centroid, candidates: candidates, thresholds: thresholds)
+            {
+            case .auto(let personId, let score):
+                try await speakers.updateAssignment(
+                    clusterId: cluster.id, personId: personId, method: .auto, confidence: score)
+            case .suggested(let personId, let score):
+                try await speakers.updateAssignment(
+                    clusterId: cluster.id, personId: personId, method: .suggested,
+                    confidence: score)
+            case .none:
+                if cluster.personId != nil {
+                    try await speakers.updateAssignment(
+                        clusterId: cluster.id, personId: nil, method: nil, confidence: nil)
+                }
+            }
+        }
+    }
+
+    /// 合併人物並重算 target centroid。
+    public func mergePersons(from sourceId: String, into targetId: String) async throws {
+        try await persons.merge(from: sourceId, into: targetId)
+        try await recomputeCentroid(personId: targetId)
+    }
+
+    /// 比對候選：collection 有值 → 成員；否則全部未封存人物（需有 centroid）。
+    public func matchCandidates(collectionId: String?) async throws -> [PersonMatcher.Candidate] {
+        let pool: [PersonRecord]
+        if let collectionId {
+            pool = try await persons.members(ofCollection: collectionId)
+        } else {
+            pool = try await persons.list()
+        }
+        return pool.compactMap { person in
+            guard let data = person.centroid,
+                let vector = EmbeddingCodec.decode(data, dims: person.dims ?? 256)
+            else { return nil }
+            return PersonMatcher.Candidate(personId: person.id, centroid: vector)
+        }
+    }
+}
