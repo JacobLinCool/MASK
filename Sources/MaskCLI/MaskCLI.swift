@@ -1,0 +1,368 @@
+import Foundation
+import MaskCore
+import MaskData
+import MaskEngine
+import MaskServer
+
+@main
+struct MaskCLI {
+    /// 原始 stdout。上游套件（模型載入等）會直接 print 到 stdout 污染機器可讀輸出，
+    /// 所以啟動時把 fd1 導到 stderr，真正的結果輸出一律走這個保留下來的 fd。
+    nonisolated(unsafe) static var realStdout = FileHandle.standardOutput
+
+    static func main() async {
+        realStdout = FileHandle(fileDescriptor: dup(STDOUT_FILENO), closeOnDealloc: false)
+        dup2(STDERR_FILENO, STDOUT_FILENO)
+
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        guard let command = arguments.first else {
+            printUsage()
+            exit(64)
+        }
+        arguments.removeFirst()
+
+        do {
+            switch command {
+            case "transcribe":
+                try await runTranscribe(arguments)
+            case "stats":
+                try await runStats(arguments)
+            case "serve":
+                try await runServe(arguments)
+            case "--help", "-h", "help":
+                printUsage()
+            default:
+                eprint("未知指令：\(command)\n")
+                printUsage()
+                exit(64)
+            }
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            eprint("❌ \(message)")
+            exit(1)
+        }
+    }
+
+    // MARK: - transcribe
+
+    static func runTranscribe(_ arguments: [String]) async throws {
+        var fileArgument: String?
+        var dbPath: String?
+        var dataDir: String?
+        var modelRepo = MossTranscriber.defaultRepo
+        var maxTokens: Int?
+        var chunkDuration: Double?
+        var chainRaw: String?
+        var jsonOutput = false
+        var verbose = false
+
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            func next() throws -> String {
+                index += 1
+                guard index < arguments.count else {
+                    throw CLIError.missingValue(argument)
+                }
+                return arguments[index]
+            }
+            switch argument {
+            case "--db": dbPath = try next()
+            case "--data-dir": dataDir = try next()
+            case "--model": modelRepo = try next()
+            case "--max-tokens": maxTokens = Int(try next())
+            case "--chunk-duration": chunkDuration = Double(try next())
+            case "--chain": chainRaw = try next()
+            case "--json": jsonOutput = true
+            case "--verbose", "-v": verbose = true
+            default:
+                if argument.hasPrefix("-") {
+                    throw CLIError.unknownOption(argument)
+                }
+                fileArgument = argument
+            }
+            index += 1
+        }
+
+        guard let fileArgument else {
+            eprint("用法：mask transcribe <音訊檔> [--json] [--verbose] [--db 路徑] [--data-dir 路徑] [--model repo] [--max-tokens N] [--chunk-duration 秒]")
+            exit(64)
+        }
+
+        let fileURL = URL(fileURLWithPath: (fileArgument as NSString).expandingTildeInPath)
+        let services = try makeServices(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo)
+
+        let options = TranscriptionOptions(maxTokens: maxTokens, chunkDuration: chunkDuration)
+        let chain = chainRaw.map { PostProcessRegistry.parseChain($0) }
+        let stream = await services.events.subscribe()
+        let (jobId, recordingId) = try await services.orchestrator.enqueueTranscription(
+            fileURL: fileURL, options: options, chain: chain)
+
+        eprint("任務 \(jobId)・錄音 \(recordingId)")
+
+        var failedMessage: String?
+        var transcriptId: String?
+        eventLoop: for await event in stream {
+            guard event.jobId == jobId else { continue }
+            switch event {
+            case .stateChanged(_, let state, _):
+                eprint("▶ \(stateLabel(state))")
+            case .progress(_, let fraction, let detail):
+                let percent = String(format: "%5.1f%%", fraction * 100)
+                let suffix = detail.map { "　\($0)" } ?? ""
+                eprintInline("\r⏳ \(percent)\(suffix)          ")
+            case .partialSegments(_, let segments):
+                if verbose {
+                    for segment in segments {
+                        eprint(
+                            String(
+                                format: "\n  [%7.1f–%7.1f] %@ %@",
+                                segment.start, segment.end,
+                                segment.speakerLabel ?? "S??", segment.text))
+                    }
+                }
+            case .completed(_, _, let tid):
+                transcriptId = tid
+                eprintInline("\r")
+                eprint("✅ 完成")
+                break eventLoop
+            case .failed(_, let message):
+                failedMessage = message
+                break eventLoop
+            }
+        }
+
+        if let failedMessage {
+            throw CLIError.jobFailed(failedMessage)
+        }
+        guard let transcriptId else {
+            throw CLIError.jobFailed("事件流結束但任務未完成")
+        }
+
+        let recording = try await services.recordings.fetch(id: recordingId)
+        let segments = try await services.transcripts.segments(transcriptId: transcriptId)
+        let speakers = Set(segments.compactMap(\.localSpeakerLabel))
+
+        if jsonOutput {
+            let output = TranscribeOutput(
+                jobId: jobId,
+                recordingId: recordingId,
+                transcriptId: transcriptId,
+                durationSeconds: recording?.durationSeconds ?? 0,
+                segmentCount: segments.count,
+                speakerCount: speakers.count,
+                segments: segments.map {
+                    TranscribeOutput.Segment(
+                        start: $0.startTime, end: $0.endTime,
+                        speaker: $0.localSpeakerLabel,
+                        text: $0.displayText,
+                        textRaw: $0.textRaw)
+                }
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let data = try encoder.encode(output)
+            emit(String(decoding: data, as: UTF8.self))
+        } else {
+            let duration = recording?.durationSeconds ?? 0
+            eprint(
+                String(
+                    format: "音長 %.1f 分鐘・%d 段・%d 位語者",
+                    duration / 60, segments.count, speakers.count))
+            for segment in segments {
+                emit(
+                    String(
+                        format: "[%7.1f–%7.1f] %@ %@",
+                        segment.startTime, segment.endTime,
+                        segment.localSpeakerLabel ?? "S??", segment.displayText))
+            }
+        }
+    }
+
+    // MARK: - stats
+
+    static func runStats(_ arguments: [String]) async throws {
+        var dbPath: String?
+        var index = 0
+        while index < arguments.count {
+            if arguments[index] == "--db", index + 1 < arguments.count {
+                dbPath = arguments[index + 1]
+                index += 1
+            }
+            index += 1
+        }
+        let services = try makeServices(dbPath: dbPath, dataDir: nil, modelRepo: MossTranscriber.defaultRepo)
+        let overview = try await services.stats.overview()
+        emit("錄音數：\(overview.recordingCount)")
+        emit(String(format: "總時長：%.1f 分鐘", overview.totalDurationSeconds / 60))
+        emit("總字數：\(overview.totalCharCount)")
+        emit("人物數：\(overview.personCount)")
+    }
+
+    // MARK: - serve
+
+    static func runServe(_ arguments: [String]) async throws {
+        var port: UInt16 = 27121
+        var token: String?
+        var dbPath: String?
+        var dataDir: String?
+        var modelRepo = MossTranscriber.defaultRepo
+
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            func next() throws -> String {
+                index += 1
+                guard index < arguments.count else { throw CLIError.missingValue(argument) }
+                return arguments[index]
+            }
+            switch argument {
+            case "--port": port = UInt16(try next()) ?? 27121
+            case "--token": token = try next()
+            case "--db": dbPath = try next()
+            case "--data-dir": dataDir = try next()
+            case "--model": modelRepo = try next()
+            default: throw CLIError.unknownOption(argument)
+            }
+            index += 1
+        }
+
+        let context = try makeContext(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo)
+        let live = LiveSessionManager(
+            services: context.services,
+            transcriber: context.transcriber,
+            embedder: context.embedder)
+        let removed = (try? await context.services.cleanupOrphanFiles()) ?? 0
+        if removed > 0 { eprint("已清除 \(removed) 個孤兒音訊/peaks 檔") }
+        let server = MaskHTTPServer(
+            services: context.services,
+            configuration: ServerConfiguration(port: port, token: token),
+            live: live)
+        try await server.start()
+        let bound = await server.boundPort ?? port
+        eprint("MASK server 已啟動：http://127.0.0.1:\(bound)")
+        eprint("  API 文件  http://127.0.0.1:\(bound)/docs")
+        eprint("  健康檢查  http://127.0.0.1:\(bound)/v1/health")
+        if token != nil { eprint("  已啟用 bearer token 驗證") }
+        eprint("Ctrl+C 結束")
+
+        while true {
+            try await Task.sleep(for: .seconds(3600))
+        }
+    }
+
+    // MARK: - helpers
+
+    struct CLIContext {
+        var services: MaskServices
+        var transcriber: MossTranscriber
+        var embedder: FluidEmbeddingEngine
+    }
+
+    static func makeContext(
+        dbPath: String?, dataDir: String?, modelRepo: String
+    ) throws -> CLIContext {
+        let databaseURL =
+            dbPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            ?? AppDatabase.defaultPath()
+        let dataDirectory =
+            dataDir.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            ?? AppDatabase.defaultDataDirectory()
+        let database = try AppDatabase(path: databaseURL)
+        let transcriber = MossTranscriber(modelRepo: modelRepo)
+        let embedder = FluidEmbeddingEngine()
+        let services = MaskServices(
+            database: database,
+            engine: transcriber,
+            embedder: embedder,
+            dataDirectory: dataDirectory)
+        return CLIContext(services: services, transcriber: transcriber, embedder: embedder)
+    }
+
+    static func makeServices(
+        dbPath: String?, dataDir: String?, modelRepo: String
+    ) throws -> MaskServices {
+        try makeContext(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo).services
+    }
+
+    static func stateLabel(_ state: JobRecord.State) -> String {
+        switch state {
+        case .queued: return "排隊中"
+        case .decoding: return "解碼音訊"
+        case .transcribing: return "轉錄中"
+        case .embedding: return "抽取聲紋"
+        case .identifying: return "辨識人物"
+        case .postprocessing: return "後處理"
+        case .done: return "完成"
+        case .failed: return "失敗"
+        case .canceled: return "已取消"
+        }
+    }
+
+    static func printUsage() {
+        eprint(
+            """
+            MASK CLI — 原生轉錄與語者分割
+
+            用法：
+              mask transcribe <音訊檔> [選項]   轉錄檔案（含語者標籤）
+              mask serve [--port N] [--token T] 啟動 HTTP API server
+              mask stats [--db 路徑]            顯示統計總覽
+
+            transcribe 選項：
+              --json               以 JSON 輸出結果（stdout）
+              --verbose, -v        即時印出轉錄出的片段
+              --db <路徑>          SQLite 位置（預設 ~/Library/Application Support/MASK/mask.sqlite）
+              --data-dir <路徑>    音訊副本／peaks 存放目錄
+              --model <repo>       HuggingFace 模型（預設 \(MossTranscriber.defaultRepo)）
+              --max-tokens <N>     覆寫 token 上限（預設按音長預算）
+              --chunk-duration <秒> 覆寫切塊長度（預設 ≤45 分鐘單塊）
+              --chain <ids|none>   後處理 chain（預設 opencc_s2twp,pangu；none 跳過）
+            """)
+    }
+
+    /// 機器可讀輸出（原始 stdout）。
+    static func emit(_ message: String) {
+        realStdout.write(Data((message + "\n").utf8))
+    }
+
+    static func eprint(_ message: String) {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+    }
+
+    static func eprintInline(_ message: String) {
+        FileHandle.standardError.write(Data(message.utf8))
+    }
+}
+
+enum CLIError: Error, LocalizedError {
+    case missingValue(String)
+    case unknownOption(String)
+    case jobFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingValue(let option): return "選項 \(option) 缺少值"
+        case .unknownOption(let option): return "未知選項：\(option)"
+        case .jobFailed(let message): return "任務失敗：\(message)"
+        }
+    }
+}
+
+struct TranscribeOutput: Codable {
+    var jobId: String
+    var recordingId: String
+    var transcriptId: String
+    var durationSeconds: Double
+    var segmentCount: Int
+    var speakerCount: Int
+    var segments: [Segment]
+
+    struct Segment: Codable {
+        var start: Double
+        var end: Double
+        var speaker: String?
+        var text: String
+        var textRaw: String?
+    }
+}
