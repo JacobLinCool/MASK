@@ -3,11 +3,12 @@ import MaskData
 
 /// 人物身分操作：人工指派 cluster、voiceprint 回寫、centroid 重算、合併、建議重評。
 public struct IdentityService: Sendable {
-    private let persons: PersonRepository
-    private let speakers: SpeakerRepository
-    private let recordings: RecordingRepository
-    private let collections: CollectionRepository
-    private let settings: SettingsRepository
+    // internal：EmbeddingSpace.swift 的 extension 也要用
+    let persons: PersonRepository
+    let speakers: SpeakerRepository
+    let recordings: RecordingRepository
+    let collections: CollectionRepository
+    let settings: SettingsRepository
 
     public init(_ database: AppDatabase) {
         self.persons = PersonRepository(database)

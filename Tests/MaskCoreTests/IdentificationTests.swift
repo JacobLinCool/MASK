@@ -153,6 +153,48 @@ struct SpeakerClustererTests {
     }
 }
 
+@Suite("PCAProjector")
+struct PCAProjectorTests {
+
+    @Test("兩群分離、變異遞減、確定性")
+    func separatesClusters() {
+        let groupA = (0..<20).map { synthVector(base: 0, jitter: 0.15, seed: $0) }
+        let groupB = (0..<20).map { synthVector(base: 1, jitter: 0.15, seed: 100 + $0) }
+        let projection = PCAProjector.project(groupA + groupB, components: 3)
+
+        #expect(projection.coordinates.count == 40)
+        #expect(projection.coordinates.allSatisfy { $0.count == 3 })
+
+        // PC1 應把兩群分開（各群 PC1 均值符號相反）
+        let meanA = projection.coordinates[0..<20].map { $0[0] }.reduce(0, +) / 20
+        let meanB = projection.coordinates[20..<40].map { $0[0] }.reduce(0, +) / 20
+        #expect(meanA * meanB < 0)
+        #expect(abs(meanA - meanB) > 0.5)
+
+        // 變異解釋比例遞減、皆在 [0,1]
+        let ve = projection.varianceExplained
+        #expect(ve.count == 3)
+        #expect(ve[0] >= ve[1] && ve[1] >= ve[2])
+        #expect(ve.allSatisfy { $0 >= 0 && $0 <= 1 })
+        #expect(ve[0] > 0.3)
+
+        // 同輸入必得同輸出
+        let again = PCAProjector.project(groupA + groupB, components: 3)
+        #expect(again.coordinates == projection.coordinates)
+    }
+
+    @Test("退化輸入不炸：空集合與單點")
+    func degenerateInputs() {
+        let empty = PCAProjector.project([], components: 3)
+        #expect(empty.coordinates.isEmpty)
+
+        let single = PCAProjector.project([synthVector(base: 0, jitter: 0, seed: 1)])
+        #expect(single.coordinates.count == 1)
+        // 單點置中後為零向量 → 座標全 0
+        #expect(single.coordinates[0].allSatisfy { abs($0) < 1e-9 })
+    }
+}
+
 @Suite("PersonMatcher")
 struct PersonMatcherTests {
 
@@ -457,5 +499,44 @@ struct IdentifyPipelineTests {
         #expect(segs.contains { $0.clusterId == clusters[0].id })
         #expect(segs.allSatisfy { $0.clusterId != nil })
         _ = personId
+    }
+
+    @Test("聲紋空間：視窗／入選聲紋／centroid 分類正確")
+    func embeddingSpace() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+
+        let clusters = try await services.speakers.clusters(recordingId: recordingId)
+        let personId = try await services.identity.assign(
+            clusterId: clusters[0].id, personId: nil, newPersonName: "阿明")
+        let person = try await services.persons.fetch(id: personId)
+
+        let result = try await services.identity.embeddingSpace(personIds: [personId])
+        #expect(result.series.count == 1)
+        let series = try #require(result.series.first)
+        #expect(series.name == "阿明")
+
+        // 入選聲紋數 == person.voiceprintCount；centroid 恰一個；其餘為視窗
+        let byKind = Dictionary(grouping: series.points, by: \.kind)
+        #expect(byKind[.voiceprint]?.count == person?.voiceprintCount)
+        #expect(byKind[.centroid]?.count == 1)
+        // 該 cluster 的視窗全數入圍（voiceprint 是視窗的子集標記，兩者相加＝全部視窗＋centroid）
+        let windowTotal =
+            (byKind[.window]?.count ?? 0) + (byKind[.voiceprint]?.count ?? 0)
+        let rows = try await services.speakers.embeddingRows(personIds: [personId])
+        #expect(windowTotal == rows.count)
+        // 座標皆有限值
+        #expect(
+            series.points.allSatisfy {
+                $0.x.isFinite && $0.y.isFinite && $0.z.isFinite
+            })
+
+        // personIds 空 → 全部人物（此處只有一位，結果等價）
+        let all = try await services.identity.embeddingSpace(personIds: [])
+        #expect(all.series.count == 1)
     }
 }

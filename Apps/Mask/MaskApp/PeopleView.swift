@@ -6,6 +6,7 @@ struct PeopleView: View {
     @Environment(AppModel.self) private var model
     @State private var renaming: PersonRecord?
     @State private var newName = ""
+    @State private var showingEmbeddingSpace = false
 
     var body: some View {
         Group {
@@ -55,6 +56,20 @@ struct PeopleView: View {
             }
         }
         .navigationTitle("人物")
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    showingEmbeddingSpace = true
+                } label: {
+                    Label("聲紋空間", systemImage: "move.3d")
+                }
+                .disabled(model.persons.isEmpty)
+                .help("3D 視覺化：比較人物聲紋 embedding 的分布")
+            }
+        }
+        .sheet(isPresented: $showingEmbeddingSpace) {
+            EmbeddingSpaceView()
+        }
         .task { await model.reloadPersons() }
         .sheet(item: $renaming) { person in
             VStack(alignment: .leading, spacing: 12) {
@@ -83,9 +98,7 @@ struct PeopleView: View {
     }
 
     private func personColor(_ person: PersonRecord) -> Color {
-        if let hex = person.colorHex, let color = Color(hex: hex) { return color }
-        let index = abs(person.id.hashValue) % SpeakerPalette.colors.count
-        return SpeakerPalette.colors[index]
+        personDisplayColor(person)  // 與聲紋空間共用同一套配色
     }
 }
 

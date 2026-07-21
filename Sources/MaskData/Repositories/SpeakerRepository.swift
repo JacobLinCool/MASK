@@ -136,6 +136,35 @@ public struct SpeakerRepository: Sendable {
         }
     }
 
+    /// 人物名下（cluster 已指派）的全部視窗 embeddings（聲紋空間視覺化用）。
+    public struct PersonEmbeddingRow: Sendable, FetchableRecord, Codable {
+        public var segmentId: String
+        public var embedding: Data
+        public var dims: Int
+        public var windowSeconds: Double
+        public var personId: String
+        public var recordingId: String
+    }
+
+    public func embeddingRows(personIds: [String]) async throws -> [PersonEmbeddingRow] {
+        guard !personIds.isEmpty else { return [] }
+        let placeholders = databaseQuestionMarks(count: personIds.count)
+        return try await db.reader.read { database in
+            try PersonEmbeddingRow.fetchAll(
+                database,
+                sql: """
+                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds,
+                           c.personId, c.recordingId
+                    FROM speaker_clusters c
+                    JOIN segments s ON s.clusterId = c.id
+                    JOIN segment_embeddings e ON e.segmentId = s.id
+                    WHERE c.personId IN (\(placeholders))
+                    ORDER BY c.personId, e.windowSeconds DESC
+                    """,
+                arguments: StatementArguments(personIds))
+        }
+    }
+
     /// cluster 成員的視窗 embeddings（voiceprint 挑選用）。
     public func embeddingRows(clusterId: String) async throws -> [EmbeddingRow] {
         try await db.reader.read { database in

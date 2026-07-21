@@ -207,6 +207,13 @@
       },
       "post": { "summary": "建立人物", "responses": { "201": { "description": "PersonDTO" } } }
     },
+    "/v1/persons/embedding-space": {
+      "get": {
+        "summary": "聲紋空間：人物 embeddings 的 3D PCA 投影（視覺化用）",
+        "parameters": [{ "name": "ids", "in": "query", "schema": { "type": "string" }, "description": "personId 逗號分隔；留空＝全部未封存人物" }],
+        "responses": { "200": { "description": "{series:[{id,name,colorHex,points:[{id,kind,x,y,z,seconds,recordingId}]}], varianceExplained:[Double]}；kind=window|voiceprint|centroid" } }
+      }
+    },
     "/v1/persons/{id}": {
       "get": {
         "summary": "查詢人物",

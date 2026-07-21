@@ -120,6 +120,14 @@ extension MaskHTTPServer {
             try await services.persons.insert(person)
             return Self.json(PersonDTO(person), status: .created)
         }
+        // 注意：要在 GET /v1/persons/:id 之前註冊，否則被 :id 攔截
+        await add(server, "GET /v1/persons/embedding-space") { [services] request in
+            let ids =
+                Self.query(request, "ids")?
+                .split(separator: ",").map(String.init) ?? []
+            let result = try await services.identity.embeddingSpace(personIds: ids)
+            return Self.json(result)
+        }
         await add(server, "GET /v1/persons/:id") { [services] request in
             let id = try Self.param(request, "id")
             guard let person = try await services.persons.fetch(id: id) else {
