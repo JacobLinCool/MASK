@@ -1,0 +1,378 @@
+import Foundation
+import MaskCore
+import MaskData
+import MaskEngine
+import MaskServer
+import Observation
+
+/// App 全域狀態：包 MaskServices、訂閱 job 事件、快取列表資料。
+@MainActor
+@Observable
+final class AppModel {
+    let services: MaskServices
+    let live: LiveSessionManager
+    private var server: MaskHTTPServer?
+    var serverPort: UInt16?
+
+    // MARK: 即時錄音狀態
+    var liveState: LiveSessionState = .idle
+    var liveLevel: Double = 0
+    var liveTurns: [LiveTurn] = []
+    var liveError: String?
+
+    struct LiveTurn: Identifiable {
+        var id: Int
+        var atSeconds: Double
+        var segments: [MossSegment] = []
+        var personName: String?
+        var confidence: Double?
+    }
+
+    enum SidebarSelection: Hashable {
+        case live
+        case people
+        case collections
+        case stats
+        case jobs
+        case recording(String)
+    }
+
+    var recordings: [RecordingRecord] = []
+    var sidebarSelection: SidebarSelection?
+    var initError: String?
+    /// 摘要抽屜開闔（放 AppModel 讓 RootView 能協調側欄收合）
+    var summaryVisible = false
+
+    var selectedRecordingId: String? {
+        get {
+            if case .recording(let id) = sidebarSelection { return id }
+            return nil
+        }
+        set { sidebarSelection = newValue.map { .recording($0) } }
+    }
+
+    var persons: [PersonRecord] = []
+    /// recordingId → clusters
+    var speakersCache: [String: [SpeakerClusterRecord]] = [:]
+
+    /// jobId → 進度（含轉錄途中逐段長出的 partial segments）
+    var activeJobs: [String: JobProgress] = [:]
+    /// recordingId → jobId（讓 detail 視圖找到自己的進行中任務）
+    var jobForRecording: [String: String] = [:]
+    /// transcriptId → segments 快取
+    private var segmentsCache: [String: [SegmentRecord]] = [:]
+
+    struct JobProgress {
+        var state: JobRecord.State
+        var fraction: Double
+        var detail: String?
+        var recordingId: String
+        var partialSegments: [MossSegment] = []
+        var errorMessage: String?
+    }
+
+    init() {
+        do {
+            let database = try AppDatabase(path: AppDatabase.defaultPath())
+            let transcriber = MossTranscriber()
+            let embedder = FluidEmbeddingEngine()
+            let services = MaskServices(
+                database: database,
+                engine: transcriber,
+                embedder: embedder,
+                dataDirectory: AppDatabase.defaultDataDirectory()
+            )
+            self.services = services
+            self.live = LiveSessionManager(
+                services: services, transcriber: transcriber, embedder: embedder)
+            self.transcriberRef = transcriber
+            self.embedderRef = embedder
+        } catch {
+            fatalError("資料庫初始化失敗：\(error)")
+        }
+        Task {
+            await self.observeJobEvents()
+        }
+        Task {
+            await self.reloadRecordings()
+            await self.reloadPersons()
+            // 清掉過去刪除洩漏的孤兒音訊/peaks 檔
+            try? await self.services.cleanupOrphanFiles()
+        }
+        Task {
+            await self.startServer()
+        }
+    }
+
+    /// 內嵌 HTTP API：port/token 讀 settings（未設走預設 27121、無驗證）。
+    private func startServer() async {
+        do {
+            let portSetting = try await services.settings.int(
+                SettingsRepository.Key.serverPort, default: 27121)
+            let token = try await services.settings.get(SettingsRepository.Key.serverToken)
+            let server = MaskHTTPServer(
+                services: services,
+                configuration: ServerConfiguration(port: UInt16(portSetting), token: token),
+                live: live)
+            try await server.start()
+            self.server = server
+            self.serverPort = await server.boundPort
+        } catch {
+            initError = "HTTP server 啟動失敗：\(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - 資料載入
+
+    func reloadRecordings() async {
+        do {
+            recordings = try await services.recordings.list()
+        } catch {
+            initError = "讀取錄音列表失敗：\(error.localizedDescription)"
+        }
+    }
+
+    func reloadPersons() async {
+        persons = (try? await services.persons.list()) ?? []
+    }
+
+    func speakers(for recordingId: String, refresh: Bool = false) async -> [SpeakerClusterRecord] {
+        if !refresh, let cached = speakersCache[recordingId] { return cached }
+        let clusters = (try? await services.speakers.clusters(recordingId: recordingId)) ?? []
+        speakersCache[recordingId] = clusters
+        return clusters
+    }
+
+    /// 刪除錄音（DB＋磁碟檔案）；人物與聲紋保留。
+    func deleteRecording(_ recording: RecordingRecord) async {
+        do {
+            try await services.deleteRecording(id: recording.id)
+            speakersCache.removeValue(forKey: recording.id)
+            if let transcriptId = recording.activeTranscriptId {
+                segmentsCache.removeValue(forKey: transcriptId)
+            }
+            if selectedRecordingId == recording.id {
+                sidebarSelection = nil
+            }
+            await reloadRecordings()
+        } catch {
+            initError = "刪除失敗：\(error.localizedDescription)"
+        }
+    }
+
+    /// 指派 cluster → 人物（personId 或 newPersonName 擇一），回寫聲紋並刷新。
+    func assignSpeaker(
+        clusterId: String, recordingId: String, personId: String?, newPersonName: String?
+    ) async {
+        do {
+            _ = try await services.identity.assign(
+                clusterId: clusterId, personId: personId, newPersonName: newPersonName)
+            speakersCache.removeValue(forKey: recordingId)
+            await reloadPersons()
+        } catch {
+            initError = "指派失敗：\(error.localizedDescription)"
+        }
+    }
+
+    func unassignSpeaker(clusterId: String, recordingId: String) async {
+        try? await services.identity.unassign(clusterId: clusterId)
+        speakersCache.removeValue(forKey: recordingId)
+    }
+
+    func personName(_ personId: String?) -> String? {
+        guard let personId else { return nil }
+        return persons.first { $0.id == personId }?.name
+    }
+
+    // MARK: - 模型管理
+
+    /// 保留具體型別參照供載卸模型（services.engine 是 protocol）。
+    private var transcriberRef: MossTranscriber?
+    private var embedderRef: FluidEmbeddingEngine?
+
+    func registerEngines(transcriber: MossTranscriber, embedder: FluidEmbeddingEngine) {
+        transcriberRef = transcriber
+        embedderRef = embedder
+    }
+
+    func preloadModels() async {
+        try? await transcriberRef?.preload()
+        try? await embedderRef?.preload()
+    }
+
+    func unloadModels() async {
+        await transcriberRef?.unload()
+        await embedderRef?.unload()
+    }
+
+    // MARK: - 即時錄音
+
+    func startLive(source: LiveAudioSource = .microphone) async {
+        liveError = nil
+        liveTurns = []
+        do {
+            _ = try await live.start(collectionId: nil, source: source)
+            guard let events = await live.subscribe() else { return }
+            Task {
+                for await event in events {
+                    self.handleLiveEvent(event)
+                }
+            }
+        } catch {
+            liveError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            liveState = .idle
+        }
+    }
+
+    func stopLive() async {
+        do {
+            let recordingId = try await live.stop()
+            await reloadRecordings()
+            sidebarSelection = .recording(recordingId)
+            liveState = .idle
+            liveLevel = 0
+        } catch {
+            liveError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+    }
+
+    func cancelLive() async {
+        await live.cancel()
+        liveState = .idle
+        liveLevel = 0
+        liveTurns = []
+    }
+
+    private func handleLiveEvent(_ event: LiveEvent) {
+        switch event {
+        case .stateChanged(let state):
+            liveState = state
+        case .level(let value):
+            liveLevel = value
+        case .turnStarted(let turnId, let atSeconds):
+            liveTurns.append(LiveTurn(id: turnId, atSeconds: atSeconds))
+        case .turnFinal(let turnId, let segments, _, let personName, let confidence):
+            if let index = liveTurns.firstIndex(where: { $0.id == turnId }) {
+                liveTurns[index].segments = segments
+                liveTurns[index].personName = personName
+                liveTurns[index].confidence = confidence
+            } else {
+                liveTurns.append(
+                    LiveTurn(
+                        id: turnId, atSeconds: segments.first?.start ?? 0,
+                        segments: segments, personName: personName, confidence: confidence))
+            }
+        case .failed(let message):
+            liveError = message
+        case .saved:
+            break
+        }
+    }
+
+    func segments(for recording: RecordingRecord) async -> [SegmentRecord] {
+        guard let transcriptId = recording.activeTranscriptId else { return [] }
+        if let cached = segmentsCache[transcriptId] { return cached }
+        do {
+            let segments = try await services.transcripts.segments(transcriptId: transcriptId)
+            segmentsCache[transcriptId] = segments
+            return segments
+        } catch {
+            return []
+        }
+    }
+
+    // MARK: - 操作
+
+    func transcribe(fileURL: URL) async {
+        do {
+            let (jobId, recordingId) = try await services.orchestrator.enqueueTranscription(
+                fileURL: fileURL)
+            activeJobs[jobId] = JobProgress(
+                state: .queued, fraction: 0, detail: nil, recordingId: recordingId)
+            jobForRecording[recordingId] = jobId
+            await reloadRecordings()
+            selectedRecordingId = recordingId
+        } catch {
+            initError = "無法建立轉錄任務：\(error.localizedDescription)"
+        }
+    }
+
+    /// 重跑語者辨識：抽聲紋→分群→比對人物，建立可指派的 cluster。
+    /// 舊版（未接聲紋引擎）轉錄的錄音沒有 cluster，靠這個補算。
+    func reidentify(_ recording: RecordingRecord) async {
+        do {
+            let jobId = try await services.orchestrator.enqueueIdentify(
+                recordingId: recording.id)
+            activeJobs[jobId] = JobProgress(
+                state: .queued, fraction: 0, detail: nil, recordingId: recording.id)
+            jobForRecording[recording.id] = jobId
+        } catch {
+            initError = "無法建立辨識任務：\(error.localizedDescription)"
+        }
+    }
+
+    func runPostprocess(recording: RecordingRecord, chain: [String]) async {
+        do {
+            let jobId = try await services.orchestrator.enqueuePostprocess(
+                recordingId: recording.id, chain: chain)
+            activeJobs[jobId] = JobProgress(
+                state: .queued, fraction: 0, detail: nil, recordingId: recording.id)
+            jobForRecording[recording.id] = jobId
+        } catch {
+            initError = "無法建立後處理任務：\(error.localizedDescription)"
+        }
+    }
+
+    /// 存 segment 人工編修（nil＝還原）。回傳更新後的列表供視圖刷新。
+    func saveSegmentEdit(
+        segment: SegmentRecord, textEdited: String?
+    ) async -> [SegmentRecord] {
+        try? await services.transcripts.updateSegmentText(
+            id: segment.id, textEdited: textEdited)
+        segmentsCache.removeValue(forKey: segment.transcriptId)
+        if let recording = recordings.first(where: {
+            $0.activeTranscriptId == segment.transcriptId
+        }) {
+            return await segments(for: recording)
+        }
+        return []
+    }
+
+    // MARK: - 事件
+
+    private func observeJobEvents() async {
+        let stream = await services.events.subscribe()
+        for await event in stream {
+            switch event {
+            case .stateChanged(let jobId, let state, _):
+                activeJobs[jobId]?.state = state
+            case .progress(let jobId, let fraction, let detail):
+                activeJobs[jobId]?.fraction = fraction
+                if let detail { activeJobs[jobId]?.detail = detail }
+            case .partialSegments(let jobId, let segments):
+                activeJobs[jobId]?.partialSegments.append(contentsOf: segments)
+            case .completed(let jobId, let recordingId, let transcriptId):
+                activeJobs[jobId] = nil
+                jobForRecording[recordingId] = nil
+                segmentsCache.removeValue(forKey: transcriptId)
+                speakersCache.removeValue(forKey: recordingId)
+                await reloadRecordings()
+                await reloadPersons()
+            case .failed(let jobId, let message):
+                activeJobs[jobId]?.errorMessage = message
+                activeJobs[jobId]?.state = .failed
+            }
+        }
+    }
+
+    var currentJob: JobProgress? {
+        guard let selectedRecordingId,
+            let jobId = jobForRecording[selectedRecordingId]
+        else { return nil }
+        return activeJobs[jobId]
+    }
+
+    var selectedRecording: RecordingRecord? {
+        recordings.first { $0.id == selectedRecordingId }
+    }
+}

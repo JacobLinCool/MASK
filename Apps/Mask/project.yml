@@ -1,0 +1,43 @@
+name: Mask
+options:
+  bundleIdPrefix: dev.jacoblincool
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  MASK:
+    path: ../..
+
+targets:
+  Mask:
+    type: application
+    platform: macOS
+    sources:
+      - path: MaskApp
+    dependencies:
+      - package: MASK
+        products:
+          - MaskCore
+          - MaskData
+          - MaskEngine
+          - MaskServer
+    info:
+      path: MaskApp/Info.plist
+      properties:
+        CFBundleDisplayName: MASK
+        CFBundleName: MASK
+        NSMicrophoneUsageDescription: MASK 需要麥克風權限以進行即時錄音轉錄。
+        NSAudioCaptureUsageDescription: MASK 需要系統音訊錄製權限，以便在線上會議時同時轉錄遠端與會者的聲音。
+        LSApplicationCategoryType: public.app-category.productivity
+    entitlements:
+      path: MaskApp/Mask.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jacoblincool.mask
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "-"
+        DEAD_CODE_STRIPPING: YES
