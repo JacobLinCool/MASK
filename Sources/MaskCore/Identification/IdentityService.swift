@@ -42,7 +42,8 @@ public struct IdentityService: Sendable {
         if let personId {
             targetPersonId = personId
         } else if let newPersonName, !newPersonName.isEmpty {
-            let person = PersonRecord(name: newPersonName)
+            let person = PersonRecord(
+                name: newPersonName, colorHex: try await nextPersonColor())
             try await persons.insert(person)
             targetPersonId = person.id
         } else {
@@ -56,6 +57,23 @@ public struct IdentityService: Sendable {
         try await reevaluateSuggestions(
             recordingId: cluster.recordingId, excluding: clusterId)
         return targetPersonId
+    }
+
+    /// 下一個人物配色（palette 中用量最少者）。
+    public func nextPersonColor() async throws -> String {
+        let existing = try await persons.list(includeArchived: true).map(\.colorHex)
+        return PersonColorPalette.next(existing: existing)
+    }
+
+    /// 補配色：把還沒有 colorHex 的人物依 palette 補上（舊資料遷移；冪等）。
+    public func ensurePersonColors() async throws {
+        let all = try await persons.list(includeArchived: true)
+        var existing = all.map(\.colorHex)
+        for var person in all where person.colorHex == nil {
+            person.colorHex = PersonColorPalette.next(existing: existing)
+            existing.append(person.colorHex)
+            try await persons.update(person)
+        }
     }
 
     /// 解除指派（回到未知）。

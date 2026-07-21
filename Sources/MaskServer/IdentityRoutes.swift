@@ -116,7 +116,13 @@ extension MaskHTTPServer {
             }
             let body = try await Self.decode(CreateDTO.self, from: request)
             guard !body.name.isEmpty else { throw APIError.badRequest("name 不可為空") }
-            let person = PersonRecord(name: body.name, note: body.note, colorHex: body.colorHex)
+            let colorHex: String?
+            if let provided = body.colorHex {
+                colorHex = provided
+            } else {
+                colorHex = try? await services.identity.nextPersonColor()
+            }
+            let person = PersonRecord(name: body.name, note: body.note, colorHex: colorHex)
             try await services.persons.insert(person)
             return Self.json(PersonDTO(person), status: .created)
         }

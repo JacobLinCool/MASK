@@ -195,6 +195,22 @@ struct PCAProjectorTests {
     }
 }
 
+@Suite("PersonColorPalette")
+struct PersonColorPaletteTests {
+
+    @Test("前 10 位不撞色，第 11 位回到用量最少的首色")
+    func distinctColors() {
+        var existing: [String?] = [nil]  // 沒配色的不影響計數
+        for _ in 0..<10 {
+            let next = PersonColorPalette.next(existing: existing)
+            #expect(!existing.contains(next))
+            existing.append(next)
+        }
+        #expect(Set(existing.compactMap { $0 }).count == 10)
+        #expect(PersonColorPalette.next(existing: existing) == PersonColorPalette.hexes[0])
+    }
+}
+
 @Suite("PersonMatcher")
 struct PersonMatcherTests {
 
@@ -515,10 +531,14 @@ struct IdentifyPipelineTests {
             clusterId: clusters[0].id, personId: nil, newPersonName: "阿明")
         let person = try await services.persons.fetch(id: personId)
 
+        // 新人物自動分配持久配色
+        #expect(person?.colorHex != nil)
+
         let result = try await services.identity.embeddingSpace(personIds: [personId])
         #expect(result.series.count == 1)
         let series = try #require(result.series.first)
         #expect(series.name == "阿明")
+        #expect(series.colorHex == person?.colorHex)
 
         // 入選聲紋數 == person.voiceprintCount；centroid 恰一個；其餘為視窗
         let byKind = Dictionary(grouping: series.points, by: \.kind)

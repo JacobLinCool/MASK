@@ -100,6 +100,8 @@ final class AppModel {
             // 收拾上一個 session 留下的未完成任務（否則任務中心永遠轉圈圈）
             await self.services.orchestrator.recoverInterruptedJobs()
             await self.reloadRecordings()
+            // 舊資料的人物補上持久配色（冪等）
+            try? await self.services.identity.ensurePersonColors()
             await self.reloadPersons()
             // 清掉過去刪除洩漏的孤兒音訊/peaks 檔
             try? await self.services.cleanupOrphanFiles()
