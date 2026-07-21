@@ -51,12 +51,16 @@ struct StatsView: View {
     private func overviewCards(_ overview: StatsOverview) -> some View {
         HStack(spacing: 12) {
             statCard(
-                "轉錄總時長",
+                String(localized: "轉錄總時長"),
                 TranscriptExporter.clockTime(overview.totalDurationSeconds),
                 systemImage: "clock")
-            statCard("總字數", "\(overview.totalCharCount)", systemImage: "character.cursor.ibeam")
-            statCard("錄音數", "\(overview.recordingCount)", systemImage: "waveform")
-            statCard("人物數", "\(overview.personCount)", systemImage: "person.2")
+            statCard(
+                String(localized: "總字數"), "\(overview.totalCharCount)",
+                systemImage: "character.cursor.ibeam")
+            statCard(
+                String(localized: "錄音數"), "\(overview.recordingCount)", systemImage: "waveform")
+            statCard(
+                String(localized: "人物數"), "\(overview.personCount)", systemImage: "person.2")
         }
     }
 

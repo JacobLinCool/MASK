@@ -212,7 +212,8 @@ struct RecordingDetailView: View {
                 .foregroundStyle(.blue)
                 .help(
                     String(
-                        format: "自動辨識（相似度 %.2f）", cluster.assignmentConfidence ?? 0))
+                        format: String(localized: "自動辨識（相似度 %.2f）"),
+                        cluster.assignmentConfidence ?? 0))
         case .suggested:
             Image(systemName: "questionmark.circle")
                 .font(.caption2)
@@ -276,7 +277,8 @@ struct RecordingDetailView: View {
                 }
             } label: {
                 Label(
-                    collections.first { $0.id == recording.collectionId }?.name ?? "場景",
+                    collections.first { $0.id == recording.collectionId }?.name
+                        ?? String(localized: "場景"),
                     systemImage: "square.stack.3d.up")
             }
             .help("掛上場景後，語者辨識優先比對場景成員（場景會自動記住出現過的人）")
@@ -311,8 +313,8 @@ struct RecordingDetailView: View {
             .disabled(segments.isEmpty || model.currentJob != nil)
             .help(
                 clusters.isEmpty
-                    ? "此錄音尚未辨識語者，點此抽聲紋、分群並比對人物"
-                    : "重新抽聲紋、分群並比對人物（會覆寫自動指派，人工指派保留）")
+                    ? String(localized: "此錄音尚未辨識語者，點此抽聲紋、分群並比對人物")
+                    : String(localized: "重新抽聲紋、分群並比對人物（會覆寫自動指派，人工指派保留）"))
         }
         ToolbarItem {
             Menu {
@@ -388,8 +390,14 @@ struct RecordingDetailView: View {
     private var subtitle: String {
         let speakers = Set(segments.compactMap(\.localSpeakerLabel))
         var parts = [TranscriptExporter.clockTime(recording.durationSeconds)]
-        if !segments.isEmpty { parts.append("\(segments.count) 段") }
-        if !speakers.isEmpty { parts.append("\(speakers.count) 位語者") }
+        if !segments.isEmpty {
+            parts.append(String.localizedStringWithFormat(
+                String(localized: "%lld 段"), segments.count))
+        }
+        if !speakers.isEmpty {
+            parts.append(String.localizedStringWithFormat(
+                String(localized: "%lld 位語者"), speakers.count))
+        }
         return parts.joined(separator: "・")
     }
 
@@ -473,13 +481,15 @@ struct TranscribingView: View {
 
     private var stageTitle: String {
         switch job.state {
-        case .queued: return "排隊中"
-        case .decoding: return "解碼音訊中"
-        case .transcribing: return String(format: "轉錄中 %.0f%%", job.fraction * 100)
-        case .embedding: return "抽取聲紋中"
-        case .identifying: return "辨識語者中"
-        case .postprocessing: return "後處理中"
-        case .failed: return "任務失敗"
+        case .queued: return String(localized: "排隊中")
+        case .decoding: return String(localized: "解碼音訊中")
+        case .transcribing:
+            return String(
+                format: String(localized: "轉錄中 %.0f%%"), job.fraction * 100)
+        case .embedding: return String(localized: "抽取聲紋中")
+        case .identifying: return String(localized: "辨識語者中")
+        case .postprocessing: return String(localized: "後處理中")
+        case .failed: return String(localized: "任務失敗")
         default: return job.state.rawValue
         }
     }

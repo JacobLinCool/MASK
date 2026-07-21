@@ -136,7 +136,8 @@ public struct Summarizer: Sendable {
         onStream: (@Sendable (String) async -> Void)? = nil
     ) async throws -> String {
         guard engine.isAvailable else {
-            throw MaskError.liveSession("摘要引擎不可用（需要啟用 Apple Intelligence）")
+            throw MaskError.liveSession(
+                String(localized: "摘要引擎不可用（需要啟用 Apple Intelligence）"))
         }
         guard !segments.isEmpty else {
             throw MaskError.engineReturnedNoResult
@@ -154,7 +155,7 @@ public struct Summarizer: Sendable {
             for (index, chunk) in chunks.enumerated() {
                 await progress(
                     0.8 * Double(index) / Double(chunks.count),
-                    "濃縮 \(index + 1)/\(chunks.count)")
+                    String(localized: "濃縮 \(index + 1)/\(chunks.count)"))
                 let note = try await engine.generate(
                     instructions: SummaryTemplate.mapInstructions, input: chunk)
                 notes.append(note)
@@ -167,7 +168,7 @@ public struct Summarizer: Sendable {
             rounds < 4
         {
             rounds += 1
-            await progress(0.82, "再濃縮（第 \(rounds) 輪）")
+            await progress(0.82, String(localized: "再濃縮（第 \(rounds) 輪）"))
             let regrouped = Self.chunk(lines: notes, limit: reduceCharacterLimit)
             var merged: [String] = []
             for group in regrouped {
@@ -179,7 +180,7 @@ public struct Summarizer: Sendable {
         }
 
         // reduce：套模板產出最終 Markdown（開 thinking、串流給 UI）
-        await progress(0.9, "彙整輸出")
+        await progress(0.9, String(localized: "彙整輸出"))
         let input = "錄音標題：\(title)\n\n" + notes.joined(separator: "\n\n")
         var output = ""
         for try await chunk in engine.generateStream(

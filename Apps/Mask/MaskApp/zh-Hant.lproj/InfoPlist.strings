@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "MASK 需要麥克風權限以進行即時錄音轉錄。";
+"NSAudioCaptureUsageDescription" = "MASK 需要系統音訊錄製權限，以便在線上會議時同時轉錄遠端與會者的聲音。";

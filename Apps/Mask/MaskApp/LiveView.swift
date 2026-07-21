@@ -82,7 +82,9 @@ struct LiveView: View {
                     }
                 } label: {
                     Label(
-                        isActive ? "停止並存檔" : "開始錄音",
+                        isActive
+                            ? String(localized: "停止並存檔")
+                            : String(localized: "開始錄音"),
                         systemImage: isActive ? "stop.circle.fill" : "record.circle"
                     )
                     .font(.title3)
@@ -166,21 +168,24 @@ struct LiveView: View {
 
     private var sourceHint: String {
         switch selectedSource {
-        case .microphone: return "面對面情境：只收這台 Mac 的麥克風"
-        case .system: return "只收系統播放的聲音（線上演講、影片）；首次使用需允許「系統音訊錄製」"
-        case .both: return "線上會議：自己的聲音＋遠端與會者一起收；首次使用需允許「系統音訊錄製」"
+        case .microphone:
+            return String(localized: "面對面情境：只收這台 Mac 的麥克風")
+        case .system:
+            return String(localized: "只收系統播放的聲音（線上演講、影片）；首次使用需允許「系統音訊錄製」")
+        case .both:
+            return String(localized: "線上會議：自己的聲音＋遠端與會者一起收；首次使用需允許「系統音訊錄製」")
         }
     }
 
     private var stateLabel: String {
         switch model.liveState {
-        case .idle: return "未開始"
-        case .preparingModels: return "載入模型中…"
-        case .listening: return "聆聽中"
-        case .inTurn: return "說話中"
-        case .transcribingTurn: return "轉錄中…"
-        case .finalizing: return "存檔中…"
-        case .done: return "已存檔"
+        case .idle: return String(localized: "未開始")
+        case .preparingModels: return String(localized: "載入模型中…")
+        case .listening: return String(localized: "聆聽中")
+        case .inTurn: return String(localized: "說話中")
+        case .transcribingTurn: return String(localized: "轉錄中…")
+        case .finalizing: return String(localized: "存檔中…")
+        case .done: return String(localized: "已存檔")
         }
     }
 }

@@ -10,15 +10,15 @@ public enum MaskError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .fileNotFound(let path):
-            return "找不到檔案：\(path)"
+            return String(localized: "找不到檔案：\(path)")
         case .audioDecodeFailed(let reason):
-            return "音訊解碼失敗：\(reason)"
+            return String(localized: "音訊解碼失敗：\(reason)")
         case .engineReturnedNoResult:
-            return "轉錄引擎未回傳結果"
+            return String(localized: "轉錄引擎未回傳結果")
         case .jobNotFound(let id):
-            return "找不到任務：\(id)"
+            return String(localized: "找不到任務：\(id)")
         case .liveSession(let message):
-            return "即時錄音：\(message)"
+            return String(localized: "即時錄音：\(message)")
         }
     }
 }

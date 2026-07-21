@@ -206,11 +206,12 @@ public actor JobOrchestrator {
     /// 避免與同一個 DB 上正在跑的 App 互相誤殺。
     public func recoverInterruptedJobs() async {
         guard let stale = try? await jobs.unfinished() else { return }
+        let interruptionMessage = String(localized: "App 重新啟動時中斷，請重新執行")
         for job in stale {
             try? await jobs.updateState(
-                id: job.id, state: .failed, error: "App 重新啟動時中斷，請重新執行")
+                id: job.id, state: .failed, error: interruptionMessage)
             await bus.publish(
-                .failed(jobId: job.id, message: "App 重新啟動時中斷，請重新執行"))
+                .failed(jobId: job.id, message: interruptionMessage))
         }
     }
 
@@ -466,7 +467,7 @@ public actor JobOrchestrator {
                 await bus.publish(
                     .progress(
                         jobId: jobId, fraction: fraction,
-                        detail: "聲紋 \(index + 1)/\(windows.count)"))
+                        detail: String(localized: "聲紋 \(index + 1)/\(windows.count)")))
                 try? await jobs.updateProgress(id: jobId, progress: fraction)
             }
         }
@@ -598,7 +599,7 @@ public actor JobOrchestrator {
         await bus.publish(
             .progress(
                 jobId: jobId, fraction: identifyRange.upperBound,
-                detail: "辨識出 \(clusters.count) 位語者"))
+                detail: String(localized: "辨識出 \(clusters.count) 位語者")))
     }
 
     private func runSummarize(_ job: SummarizeJob) async {
@@ -726,7 +727,7 @@ public actor JobOrchestrator {
                 await bus.publish(
                     .progress(
                         jobId: jobId, fraction: fraction,
-                        detail: "後處理 \(index + 1)/\(segments.count)"))
+                        detail: String(localized: "後處理 \(index + 1)/\(segments.count)")))
                 try? await jobs.updateProgress(id: jobId, progress: fraction)
                 lastEmit = ContinuousClock.now
             }

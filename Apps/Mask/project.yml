@@ -1,6 +1,7 @@
 name: Mask
 options:
   bundleIdPrefix: dev.jacoblincool
+  developmentLanguage: zh-Hant
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true

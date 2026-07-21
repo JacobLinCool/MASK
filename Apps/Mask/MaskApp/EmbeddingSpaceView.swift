@@ -87,8 +87,8 @@ struct EmbeddingSpaceView: View {
                 chart(result)
 
                 HStack(spacing: 14) {
-                    legendItem(opacity: 0.25, label: "全部視窗聲紋")
-                    legendItem(opacity: 1.0, label: "入選聲紋樣本")
+                    legendItem(opacity: 0.25, label: String(localized: "全部視窗聲紋"))
+                    legendItem(opacity: 1.0, label: String(localized: "入選聲紋樣本"))
                     HStack(spacing: 4) {
                         Image(systemName: "cube.fill")
                             .font(.caption2)
@@ -101,7 +101,7 @@ struct EmbeddingSpaceView: View {
                     if result.varianceExplained.count == 3 {
                         Text(
                             String(
-                                format: "PCA 三軸保留 %.0f%% 變異",
+                                format: String(localized: "PCA 三軸保留 %.0f%% 變異"),
                                 result.varianceExplained.reduce(0, +) * 100)
                         )
                         .font(.caption)

@@ -39,9 +39,9 @@ public enum LiveAudioSource: String, Sendable, Codable, CaseIterable, Identifiab
 
     public var displayName: String {
         switch self {
-        case .microphone: return "麥克風"
-        case .system: return "系統音訊"
-        case .both: return "麥克風＋系統音訊"
+        case .microphone: return String(localized: "麥克風")
+        case .system: return String(localized: "系統音訊")
+        case .both: return String(localized: "麥克風＋系統音訊")
         }
     }
 }

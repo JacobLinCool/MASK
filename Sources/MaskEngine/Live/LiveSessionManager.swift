@@ -67,7 +67,7 @@ public actor LiveSessionManager: LiveSessionControlling {
         collectionId: String?, source: LiveAudioSource = .microphone
     ) async throws -> String {
         guard sessionId == nil else {
-            throw MaskError.liveSession("已有進行中的 session")
+            throw MaskError.liveSession(String(localized: "已有進行中的 session"))
         }
         setState(.preparingModels)
         self.collectionId = collectionId
@@ -127,7 +127,7 @@ public actor LiveSessionManager: LiveSessionControlling {
 
     public func stop() async throws -> String {
         guard sessionId != nil else {
-            throw MaskError.liveSession("沒有進行中的 session")
+            throw MaskError.liveSession(String(localized: "沒有進行中的 session"))
         }
         teardownCapture()
         setState(.finalizing)
@@ -144,7 +144,7 @@ public actor LiveSessionManager: LiveSessionControlling {
             cleanupSession()
             return recordingId
         } catch {
-            broadcast(.failed("存檔失敗：\(error.localizedDescription)"))
+            broadcast(.failed(String(localized: "存檔失敗：\(error.localizedDescription)")))
             setState(.idle)
             cleanupSession()
             throw error
@@ -191,7 +191,7 @@ public actor LiveSessionManager: LiveSessionControlling {
             vadState = newState
             probability = probArray.asArray(Float.self).first ?? 0
         } catch {
-            broadcast(.failed("VAD 失敗：\(error.localizedDescription)"))
+            broadcast(.failed(String(localized: "VAD 失敗：\(error.localizedDescription)")))
             return
         }
 
@@ -297,7 +297,7 @@ public actor LiveSessionManager: LiveSessionControlling {
                     turnId: turnId, segments: display,
                     personId: personId, personName: personName, confidence: confidence))
         } catch {
-            broadcast(.failed("turn 轉錄失敗：\(error.localizedDescription)"))
+            broadcast(.failed(String(localized: "turn 轉錄失敗：\(error.localizedDescription)")))
         }
         if sessionId != nil {
             setState(.listening)
@@ -310,7 +310,7 @@ public actor LiveSessionManager: LiveSessionControlling {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         var recording = RecordingRecord(
-            title: "即時錄音 \(formatter.string(from: Date()))",
+            title: String(localized: "即時錄音 \(formatter.string(from: Date()))"),
             sourceType: .live,
             durationSeconds: Double(allSamples.count) / 16000.0,
             collectionId: collectionId

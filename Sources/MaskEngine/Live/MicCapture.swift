@@ -12,7 +12,7 @@ final class MicCapture: @unchecked Sendable {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0 else {
-            throw MaskError.liveSession("找不到可用的麥克風輸入")
+            throw MaskError.liveSession(String(localized: "找不到可用的麥克風輸入"))
         }
         guard
             let outputFormat = AVAudioFormat(
@@ -20,7 +20,7 @@ final class MicCapture: @unchecked Sendable {
                 interleaved: false),
             let converter = AVAudioConverter(from: inputFormat, to: outputFormat)
         else {
-            throw MaskError.liveSession("無法建立 16kHz 轉換器")
+            throw MaskError.liveSession(String(localized: "無法建立 16kHz 轉換器"))
         }
 
         let (stream, continuation) = AsyncStream.makeStream(
@@ -56,7 +56,8 @@ final class MicCapture: @unchecked Sendable {
             try engine.start()
         } catch {
             input.removeTap(onBus: 0)
-            throw MaskError.liveSession("麥克風啟動失敗：\(error.localizedDescription)")
+            throw MaskError.liveSession(
+                String(localized: "麥克風啟動失敗：\(error.localizedDescription)"))
         }
         return stream
     }

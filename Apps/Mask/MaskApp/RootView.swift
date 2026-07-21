@@ -175,10 +175,11 @@ private struct RecordingRow: View {
 
     private func stateText(_ job: AppModel.JobProgress) -> String {
         switch job.state {
-        case .queued: return "排隊中"
-        case .decoding: return "解碼中"
-        case .transcribing: return String(format: "轉錄 %.0f%%", job.fraction * 100)
-        case .failed: return "失敗"
+        case .queued: return String(localized: "排隊中")
+        case .decoding: return String(localized: "解碼中")
+        case .transcribing:
+            return String(format: String(localized: "轉錄 %.0f%%"), job.fraction * 100)
+        case .failed: return String(localized: "失敗")
         default: return job.state.rawValue
         }
     }

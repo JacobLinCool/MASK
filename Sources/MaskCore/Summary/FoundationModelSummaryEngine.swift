@@ -24,7 +24,7 @@ public struct FoundationModelSummaryEngine: SummaryEngine {
             let response = try await session.respond(to: input)
             return response.content
         #else
-            throw MaskError.liveSession("此系統不支援 FoundationModels")
+            throw MaskError.liveSession(String(localized: "此系統不支援 FoundationModels"))
         #endif
     }
 }

@@ -36,23 +36,23 @@ public enum ModelCatalog {
         return [
             hubModel(
                 id: "moss", name: "MOSS-Transcribe-Diarize",
-                detail: "轉錄＋語者分割（bf16，約 1.8GB）",
+                detail: String(localized: "轉錄＋語者分割（bf16，約 1.8GB）"),
                 folder: "OpenMOSS-Team_MOSS-Transcribe-Diarize"),
             hubModel(
                 id: "silero", name: "Silero VAD",
-                detail: "語音活動偵測（即時模式）",
+                detail: String(localized: "語音活動偵測（即時模式）"),
                 folder: "mlx-community_silero-vad"),
             hubModel(
                 id: "smartturn", name: "Smart Turn v3",
-                detail: "語意斷句（即時模式）",
+                detail: String(localized: "語意斷句（即時模式）"),
                 folder: "mlx-community_smart-turn-v3"),
             ModelInfo(
-                id: "fluid", name: "WeSpeaker 聲紋（FluidAudio）",
-                detail: "人物識別 embedding（CoreML，CC-BY-4.0）",
+                id: "fluid", name: String(localized: "WeSpeaker 聲紋（FluidAudio）"),
+                detail: String(localized: "人物識別 embedding（CoreML，CC-BY-4.0）"),
                 downloaded: fluidSize > 1, sizeMB: fluidSize),
             ModelInfo(
                 id: "bonsai", name: "Ternary-Bonsai-27B",
-                detail: "摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）",
+                detail: String(localized: "摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）"),
                 downloaded: bonsaiSize > 1, sizeMB: bonsaiSize),
         ]
     }

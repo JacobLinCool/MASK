@@ -228,13 +228,15 @@ private struct SceneDetailView: View {
                         if let person = person(member.personId) {
                             memberChip(
                                 person: person,
-                                caption: "出現於 \(member.recordingCount) 段錄音",
+                                caption: String(localized: "出現於 \(member.recordingCount) 段錄音"),
                                 removable: false)
                         }
                     }
                     ForEach(preAddedOnly, id: \.self) { personId in
                         if let person = person(personId) {
-                            memberChip(person: person, caption: "預先加入", removable: true)
+                            memberChip(
+                                person: person, caption: String(localized: "預先加入"),
+                                removable: true)
                         }
                     }
                 }

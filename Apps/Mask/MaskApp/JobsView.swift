@@ -80,19 +80,19 @@ struct JobsView: View {
 
     private func kindLabel(_ kind: JobRecord.Kind) -> String {
         switch kind {
-        case .transcribeFile: return "轉錄"
-        case .identify: return "語者辨識"
-        case .postprocess: return "後處理"
-        case .export: return "匯出"
-        case .summarize: return "摘要"
+        case .transcribeFile: return String(localized: "轉錄")
+        case .identify: return String(localized: "語者辨識")
+        case .postprocess: return String(localized: "後處理")
+        case .export: return String(localized: "匯出")
+        case .summarize: return String(localized: "摘要")
         }
     }
 
     private func stateLabel(_ state: JobRecord.State) -> String {
         switch state {
-        case .done: return "完成"
-        case .failed: return "失敗"
-        case .canceled: return "已取消"
+        case .done: return String(localized: "完成")
+        case .failed: return String(localized: "失敗")
+        case .canceled: return String(localized: "已取消")
         default: return state.rawValue
         }
     }

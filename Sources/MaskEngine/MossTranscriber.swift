@@ -112,7 +112,7 @@ public actor MossTranscriber {
         continuation: AsyncThrowingStream<EngineEvent, Error>.Continuation
     ) async {
         do {
-            continuation.yield(.progress(fraction: 0, detail: "載入模型中"))
+            continuation.yield(.progress(fraction: 0, detail: String(localized: "載入模型中")))
             let model = try await loadedModel()
 
             let (_, audio) = try loadAudioArray(from: audioURL, sampleRate: 16000)
@@ -158,7 +158,7 @@ public actor MossTranscriber {
                         .progress(
                             fraction: lastFraction,
                             detail: String(
-                                format: "%.1f tokens/s・峰值 %.1fGB",
+                                format: String(localized: "%.1f tokens/s・峰值 %.1fGB"),
                                 info.tokensPerSecond, info.peakMemoryUsage)
                         ))
                 case .result(let output):

@@ -19,7 +19,11 @@ final class SystemAudioCapture: @unchecked Sendable {
     /// 回傳 16kHz mono Float 塊的串流。
     func start(includeMicrophone: Bool) throws -> AsyncStream<[Float]> {
         // 1. 建全域 tap（所有 process 的立體聲 mixdown）
-        let description = CATapDescription(stereoMixdownOfProcesses: [])
+        // `stereoMixdownOfProcesses` is an allow-list initializer.  An empty list taps
+        // no processes and produces valid-looking, permanently silent buffers.  The
+        // global initializer treats this list as exclusions, so an empty list captures
+        // every process that is currently producing audio.
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         description.name = "MASK 系統音訊"
         description.isPrivate = true
         description.muteBehavior = .unmuted
@@ -27,7 +31,9 @@ final class SystemAudioCapture: @unchecked Sendable {
         var status = AudioHardwareCreateProcessTap(description, &newTapID)
         guard status == noErr else {
             throw MaskError.liveSession(
-                "無法建立系統音訊擷取（\(status)）。請到「系統設定 → 隱私權與安全性 → 螢幕與系統音訊錄製」允許 MASK 錄製系統音訊。"
+                String.localizedStringWithFormat(
+                    String(localized: "無法建立系統音訊擷取（%d）。請到「系統設定 → 隱私權與安全性 → 螢幕與系統音訊錄製」允許 MASK 錄製系統音訊。"),
+                    status)
             )
         }
         tapID = newTapID
@@ -37,7 +43,7 @@ final class SystemAudioCapture: @unchecked Sendable {
         if includeMicrophone {
             guard let micUID = Self.defaultInputDeviceUID() else {
                 cleanupCoreAudio()
-                throw MaskError.liveSession("找不到預設麥克風裝置")
+                throw MaskError.liveSession(String(localized: "找不到預設麥克風裝置"))
             }
             subDevices.append([
                 kAudioSubDeviceUIDKey: micUID,
@@ -62,7 +68,8 @@ final class SystemAudioCapture: @unchecked Sendable {
             aggregateDescription as CFDictionary, &newAggregateID)
         guard status == noErr else {
             cleanupCoreAudio()
-            throw MaskError.liveSession("無法建立擷取裝置（\(status)）")
+            throw MaskError.liveSession(String.localizedStringWithFormat(
+                String(localized: "無法建立擷取裝置（%d）"), status))
         }
         aggregateID = newAggregateID
 
@@ -108,7 +115,8 @@ final class SystemAudioCapture: @unchecked Sendable {
         }
         guard status == noErr, let procID else {
             cleanupCoreAudio()
-            throw MaskError.liveSession("無法建立音訊 IO（\(status)）")
+            throw MaskError.liveSession(String.localizedStringWithFormat(
+                String(localized: "無法建立音訊 IO（%d）"), status))
         }
         ioProcID = procID
 
@@ -123,7 +131,7 @@ final class SystemAudioCapture: @unchecked Sendable {
             let converter = AVAudioConverter(from: inputFormat, to: outputFormat)
         else {
             cleanupCoreAudio()
-            throw MaskError.liveSession("無法建立 16kHz 轉換器")
+            throw MaskError.liveSession(String(localized: "無法建立 16kHz 轉換器"))
         }
         let ratio = 16000.0 / deviceRate
         convertTask = Task.detached(priority: .userInitiated) {
@@ -167,7 +175,8 @@ final class SystemAudioCapture: @unchecked Sendable {
         status = AudioDeviceStart(aggregateID, procID)
         guard status == noErr else {
             stop()
-            throw MaskError.liveSession("擷取裝置啟動失敗（\(status)）")
+            throw MaskError.liveSession(String.localizedStringWithFormat(
+                String(localized: "擷取裝置啟動失敗（%d）"), status))
         }
         return outputStream
     }
