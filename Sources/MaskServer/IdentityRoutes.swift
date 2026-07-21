@@ -1,0 +1,243 @@
+import FlyingFox
+import Foundation
+import MaskCore
+import MaskData
+
+// MARK: - DTOs
+
+struct SpeakerClusterDTO: Codable {
+    var id: String
+    var label: String
+    var totalSeconds: Double
+    var personId: String?
+    var personName: String?
+    var assignmentMethod: String?
+    var confidence: Double?
+
+    init(_ record: SpeakerClusterRecord, personName: String?) {
+        id = record.id
+        label = record.displayLabel
+        totalSeconds = record.totalSeconds
+        personId = record.personId
+        self.personName = personName
+        assignmentMethod = record.assignmentMethod?.rawValue
+        confidence = record.assignmentConfidence
+    }
+}
+
+struct PersonDTO: Codable {
+    var id: String
+    var name: String
+    var note: String?
+    var colorHex: String?
+    var voiceprintCount: Int
+    var archived: Bool
+    var createdAt: Date
+
+    init(_ record: PersonRecord) {
+        id = record.id
+        name = record.name
+        note = record.note
+        colorHex = record.colorHex
+        voiceprintCount = record.voiceprintCount
+        archived = record.archivedAt != nil
+        createdAt = record.createdAt
+    }
+}
+
+struct CollectionDTO: Codable {
+    var id: String
+    var name: String
+    var note: String?
+    var memberIds: [String]
+    var createdAt: Date
+}
+
+// MARK: - Routes
+
+extension MaskHTTPServer {
+
+    func registerIdentityRoutes(on server: HTTPServer) async {
+        // 語者（clusters）
+        await add(server, "GET /v1/recordings/:id/speakers") { [services] request in
+            let id = try Self.param(request, "id")
+            guard try await services.recordings.fetch(id: id) != nil else {
+                throw APIError.notFound("錄音 \(id)")
+            }
+            let clusters = try await services.speakers.clusters(recordingId: id)
+            var dtos: [SpeakerClusterDTO] = []
+            for cluster in clusters {
+                var personName: String?
+                if let personId = cluster.personId {
+                    personName = try await services.persons.fetch(id: personId)?.name
+                }
+                dtos.append(SpeakerClusterDTO(cluster, personName: personName))
+            }
+            return Self.json(dtos)
+        }
+        await add(server, "POST /v1/speakers/:clusterId/assign") { [services] request in
+            let clusterId = try Self.param(request, "clusterId")
+            struct AssignDTO: Codable {
+                var personId: String?
+                var newPersonName: String?
+            }
+            let body = try await Self.decode(AssignDTO.self, from: request)
+            let personId = try await services.identity.assign(
+                clusterId: clusterId, personId: body.personId, newPersonName: body.newPersonName)
+            guard let cluster = try await services.speakers.fetchCluster(id: clusterId) else {
+                throw APIError.notFound("cluster \(clusterId)")
+            }
+            let personName = try await services.persons.fetch(id: personId)?.name
+            return Self.json(SpeakerClusterDTO(cluster, personName: personName))
+        }
+        await add(server, "DELETE /v1/speakers/:clusterId/assign") { [services] request in
+            let clusterId = try Self.param(request, "clusterId")
+            try await services.identity.unassign(clusterId: clusterId)
+            return HTTPResponse(statusCode: .noContent)
+        }
+        await add(server, "POST /v1/recordings/:id/identify") { [services] request in
+            let id = try Self.param(request, "id")
+            let jobId = try await services.orchestrator.enqueueIdentify(recordingId: id)
+            struct JobIdDTO: Codable { var jobId: String }
+            return Self.json(JobIdDTO(jobId: jobId), status: .accepted)
+        }
+
+        // 人物
+        await add(server, "GET /v1/persons") { [services] request in
+            let includeArchived = Self.query(request, "includeArchived") == "true"
+            let persons = try await services.persons.list(includeArchived: includeArchived)
+            return Self.json(persons.map(PersonDTO.init))
+        }
+        await add(server, "POST /v1/persons") { [services] request in
+            struct CreateDTO: Codable {
+                var name: String
+                var note: String?
+                var colorHex: String?
+            }
+            let body = try await Self.decode(CreateDTO.self, from: request)
+            guard !body.name.isEmpty else { throw APIError.badRequest("name 不可為空") }
+            let person = PersonRecord(name: body.name, note: body.note, colorHex: body.colorHex)
+            try await services.persons.insert(person)
+            return Self.json(PersonDTO(person), status: .created)
+        }
+        await add(server, "GET /v1/persons/:id") { [services] request in
+            let id = try Self.param(request, "id")
+            guard let person = try await services.persons.fetch(id: id) else {
+                throw APIError.notFound("人物 \(id)")
+            }
+            return Self.json(PersonDTO(person))
+        }
+        await add(server, "PATCH /v1/persons/:id") { [services] request in
+            let id = try Self.param(request, "id")
+            guard var person = try await services.persons.fetch(id: id) else {
+                throw APIError.notFound("人物 \(id)")
+            }
+            struct PatchDTO: Codable {
+                var name: String?
+                var note: String?
+                var colorHex: String?
+                var archived: Bool?
+            }
+            let body = try await Self.decode(PatchDTO.self, from: request)
+            if let name = body.name, !name.isEmpty { person.name = name }
+            if let note = body.note { person.note = note.isEmpty ? nil : note }
+            if let colorHex = body.colorHex { person.colorHex = colorHex }
+            if let archived = body.archived {
+                person.archivedAt = archived ? Date() : nil
+            }
+            try await services.persons.update(person)
+            return Self.json(PersonDTO(person))
+        }
+        await add(server, "DELETE /v1/persons/:id") { [services] request in
+            let id = try Self.param(request, "id")
+            guard try await services.persons.fetch(id: id) != nil else {
+                throw APIError.notFound("人物 \(id)")
+            }
+            try await services.persons.delete(id: id)
+            return HTTPResponse(statusCode: .noContent)
+        }
+        await add(server, "POST /v1/persons/:id/merge") { [services] request in
+            let targetId = try Self.param(request, "id")
+            struct MergeDTO: Codable { var sourceId: String }
+            let body = try await Self.decode(MergeDTO.self, from: request)
+            guard try await services.persons.fetch(id: targetId) != nil,
+                try await services.persons.fetch(id: body.sourceId) != nil
+            else { throw APIError.notFound("人物") }
+            try await services.identity.mergePersons(from: body.sourceId, into: targetId)
+            let person = try await services.persons.fetch(id: targetId)!
+            return Self.json(PersonDTO(person))
+        }
+        await add(server, "GET /v1/persons/:id/voiceprints") { [services] request in
+            let id = try Self.param(request, "id")
+            struct VoiceprintDTO: Codable {
+                var id: String
+                var quality: Double
+                var sourceRecordingId: String?
+                var createdAt: Date
+            }
+            let prints = try await services.persons.voiceprints(personId: id)
+            return Self.json(
+                prints.map {
+                    VoiceprintDTO(
+                        id: $0.id, quality: $0.quality,
+                        sourceRecordingId: $0.sourceRecordingId, createdAt: $0.createdAt)
+                })
+        }
+        await add(server, "DELETE /v1/voiceprints/:id") { [services] request in
+            let id = try Self.param(request, "id")
+            try await services.persons.deleteVoiceprint(id: id)
+            return HTTPResponse(statusCode: .noContent)
+        }
+
+        // Collections
+        await add(server, "GET /v1/collections") { [services] _ in
+            var dtos: [CollectionDTO] = []
+            for collection in try await services.collections.list() {
+                let members = try await services.collections.memberIds(
+                    collectionId: collection.id)
+                dtos.append(
+                    CollectionDTO(
+                        id: collection.id, name: collection.name, note: collection.note,
+                        memberIds: members, createdAt: collection.createdAt))
+            }
+            return Self.json(dtos)
+        }
+        await add(server, "POST /v1/collections") { [services] request in
+            struct CreateDTO: Codable {
+                var name: String
+                var note: String?
+            }
+            let body = try await Self.decode(CreateDTO.self, from: request)
+            guard !body.name.isEmpty else { throw APIError.badRequest("name 不可為空") }
+            let collection = CollectionRecord(name: body.name, note: body.note)
+            try await services.collections.insert(collection)
+            return Self.json(
+                CollectionDTO(
+                    id: collection.id, name: collection.name, note: collection.note,
+                    memberIds: [], createdAt: collection.createdAt),
+                status: .created)
+        }
+        await add(server, "DELETE /v1/collections/:id") { [services] request in
+            let id = try Self.param(request, "id")
+            guard try await services.collections.fetch(id: id) != nil else {
+                throw APIError.notFound("collection \(id)")
+            }
+            try await services.collections.delete(id: id)
+            return HTTPResponse(statusCode: .noContent)
+        }
+        await add(server, "PUT /v1/collections/:id/members") { [services] request in
+            let id = try Self.param(request, "id")
+            guard let collection = try await services.collections.fetch(id: id) else {
+                throw APIError.notFound("collection \(id)")
+            }
+            struct MembersDTO: Codable { var personIds: [String] }
+            let body = try await Self.decode(MembersDTO.self, from: request)
+            try await services.collections.setMembers(
+                collectionId: id, personIds: body.personIds)
+            return Self.json(
+                CollectionDTO(
+                    id: collection.id, name: collection.name, note: collection.note,
+                    memberIds: body.personIds, createdAt: collection.createdAt))
+        }
+    }
+}
