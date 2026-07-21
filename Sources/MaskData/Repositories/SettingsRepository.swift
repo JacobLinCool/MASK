@@ -1,0 +1,46 @@
+import Foundation
+import GRDB
+
+public struct SettingsRepository: Sendable {
+    public enum Key {
+        public static let serverPort = "server.port"
+        public static let serverToken = "server.token"
+        public static let identifyAutoThreshold = "identify.autoThreshold"
+        public static let identifySuggestThreshold = "identify.suggestThreshold"
+        public static let identifyLiveAutoThreshold = "identify.liveAutoThreshold"
+        public static let engineIdleUnloadMinutes = "engine.idleUnloadMinutes"
+        public static let postprocessDefaultChain = "postprocess.defaultChain"
+    }
+
+    private let db: AppDatabase
+
+    public init(_ db: AppDatabase) {
+        self.db = db
+    }
+
+    public func get(_ key: String) async throws -> String? {
+        try await db.reader.read {
+            try SettingRecord.fetchOne($0, key: key)?.value
+        }
+    }
+
+    public func set(_ key: String, _ value: String?) async throws {
+        try await db.writer.write { database in
+            if let value {
+                try SettingRecord(key: key, value: value).save(database)
+            } else {
+                _ = try SettingRecord.deleteOne(database, key: key)
+            }
+        }
+    }
+
+    public func double(_ key: String, default defaultValue: Double) async throws -> Double {
+        guard let raw = try await get(key), let value = Double(raw) else { return defaultValue }
+        return value
+    }
+
+    public func int(_ key: String, default defaultValue: Int) async throws -> Int {
+        guard let raw = try await get(key), let value = Int(raw) else { return defaultValue }
+        return value
+    }
+}

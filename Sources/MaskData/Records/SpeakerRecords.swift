@@ -1,0 +1,151 @@
+import Foundation
+import GRDB
+
+public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
+    FetchableRecord, PersistableRecord
+{
+    public static let databaseTableName = "speaker_clusters"
+
+    public var id: String
+    public var recordingId: String
+    public var displayLabel: String
+    public var centroid: Data?
+    public var dims: Int?
+    public var totalSeconds: Double
+    public var personId: String?
+    public var assignmentMethod: AssignmentMethod?
+    public var assignmentConfidence: Double?
+
+    public enum AssignmentMethod: String, Codable, Sendable {
+        case auto
+        case suggested
+        case manual
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        recordingId: String,
+        displayLabel: String,
+        centroid: Data? = nil,
+        dims: Int? = nil,
+        totalSeconds: Double = 0,
+        personId: String? = nil,
+        assignmentMethod: AssignmentMethod? = nil,
+        assignmentConfidence: Double? = nil
+    ) {
+        self.id = id
+        self.recordingId = recordingId
+        self.displayLabel = displayLabel
+        self.centroid = centroid
+        self.dims = dims
+        self.totalSeconds = totalSeconds
+        self.personId = personId
+        self.assignmentMethod = assignmentMethod
+        self.assignmentConfidence = assignmentConfidence
+    }
+}
+
+public struct SegmentEmbeddingRecord: Codable, Sendable, Equatable,
+    FetchableRecord, PersistableRecord
+{
+    public static let databaseTableName = "segment_embeddings"
+
+    public var segmentId: String
+    public var embedding: Data
+    public var dims: Int
+    public var windowSeconds: Double
+
+    public init(segmentId: String, embedding: Data, dims: Int, windowSeconds: Double) {
+        self.segmentId = segmentId
+        self.embedding = embedding
+        self.dims = dims
+        self.windowSeconds = windowSeconds
+    }
+}
+
+public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
+    FetchableRecord, PersistableRecord
+{
+    public static let databaseTableName = "persons"
+
+    public var id: String
+    public var name: String
+    public var note: String?
+    public var colorHex: String?
+    public var centroid: Data?
+    public var dims: Int?
+    public var voiceprintCount: Int
+    public var createdAt: Date
+    public var archivedAt: Date?
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        note: String? = nil,
+        colorHex: String? = nil,
+        centroid: Data? = nil,
+        dims: Int? = nil,
+        voiceprintCount: Int = 0,
+        createdAt: Date = Date(),
+        archivedAt: Date? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.note = note
+        self.colorHex = colorHex
+        self.centroid = centroid
+        self.dims = dims
+        self.voiceprintCount = voiceprintCount
+        self.createdAt = createdAt
+        self.archivedAt = archivedAt
+    }
+}
+
+public struct VoiceprintRecord: Codable, Sendable, Equatable, Identifiable,
+    FetchableRecord, PersistableRecord
+{
+    public static let databaseTableName = "voiceprints"
+
+    public var id: String
+    public var personId: String
+    public var embedding: Data
+    public var dims: Int
+    public var sourceSegmentId: String?
+    public var sourceRecordingId: String?
+    public var quality: Double
+    public var createdAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        personId: String,
+        embedding: Data,
+        dims: Int,
+        sourceSegmentId: String? = nil,
+        sourceRecordingId: String? = nil,
+        quality: Double,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.personId = personId
+        self.embedding = embedding
+        self.dims = dims
+        self.sourceSegmentId = sourceSegmentId
+        self.sourceRecordingId = sourceRecordingId
+        self.quality = quality
+        self.createdAt = createdAt
+    }
+}
+
+/// embedding BLOB ↔ [Float] 的標準轉換（256×Float32 little-endian）。
+public enum EmbeddingCodec {
+    public static func encode(_ vector: [Float]) -> Data {
+        vector.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    public static func decode(_ data: Data, dims: Int) -> [Float]? {
+        guard data.count == dims * MemoryLayout<Float>.size else { return nil }
+        return data.withUnsafeBytes { raw in
+            Array(raw.bindMemory(to: Float.self))
+        }
+    }
+}

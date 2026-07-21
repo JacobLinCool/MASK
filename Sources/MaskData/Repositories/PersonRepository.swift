@@ -1,0 +1,134 @@
+import Foundation
+import GRDB
+
+public struct PersonRepository: Sendable {
+    private let db: AppDatabase
+
+    public init(_ db: AppDatabase) {
+        self.db = db
+    }
+
+    public func insert(_ person: PersonRecord) async throws {
+        try await db.writer.write { try person.insert($0) }
+    }
+
+    public func update(_ person: PersonRecord) async throws {
+        try await db.writer.write { [person] in try person.update($0) }
+    }
+
+    public func fetch(id: String) async throws -> PersonRecord? {
+        try await db.reader.read { try PersonRecord.fetchOne($0, key: id) }
+    }
+
+    public func list(includeArchived: Bool = false) async throws -> [PersonRecord] {
+        try await db.reader.read { database in
+            var request = PersonRecord.order(Column("name"))
+            if !includeArchived {
+                request = request.filter(Column("archivedAt") == nil)
+            }
+            return try request.fetchAll(database)
+        }
+    }
+
+    public func delete(id: String) async throws {
+        _ = try await db.writer.write { try PersonRecord.deleteOne($0, key: id) }
+    }
+
+    /// collection 內的人物（辨識候選限縮用）。
+    public func members(ofCollection collectionId: String) async throws -> [PersonRecord] {
+        try await db.reader.read { database in
+            try PersonRecord.fetchAll(
+                database,
+                sql: """
+                    SELECT p.* FROM persons p
+                    JOIN collection_members m ON m.personId = p.id
+                    WHERE m.collectionId = ? AND p.archivedAt IS NULL
+                    ORDER BY p.name
+                    """,
+                arguments: [collectionId])
+        }
+    }
+
+    // MARK: - Voiceprints
+
+    public func voiceprints(personId: String) async throws -> [VoiceprintRecord] {
+        try await db.reader.read {
+            try VoiceprintRecord
+                .filter(Column("personId") == personId)
+                .order(Column("quality").desc)
+                .fetchAll($0)
+        }
+    }
+
+    /// 加入 voiceprints 並套用每人上限（淘汰 quality 最低）。
+    public func addVoiceprints(_ records: [VoiceprintRecord], capPerPerson: Int = 50) async throws {
+        guard let personId = records.first?.personId else { return }
+        try await db.writer.write { database in
+            for record in records {
+                try record.insert(database)
+            }
+            try database.execute(
+                sql: """
+                    DELETE FROM voiceprints WHERE personId = :pid AND id NOT IN (
+                      SELECT id FROM voiceprints WHERE personId = :pid
+                      ORDER BY quality DESC, createdAt DESC LIMIT :cap
+                    )
+                    """,
+                arguments: ["pid": personId, "cap": capPerPerson])
+            try database.execute(
+                sql: """
+                    UPDATE persons SET voiceprintCount =
+                      (SELECT COUNT(*) FROM voiceprints WHERE personId = :pid)
+                    WHERE id = :pid
+                    """,
+                arguments: ["pid": personId])
+        }
+    }
+
+    public func deleteVoiceprint(id: String) async throws {
+        try await db.writer.write { database in
+            guard let record = try VoiceprintRecord.fetchOne(database, key: id) else { return }
+            try record.delete(database)
+            try database.execute(
+                sql: """
+                    UPDATE persons SET voiceprintCount =
+                      (SELECT COUNT(*) FROM voiceprints WHERE personId = :pid)
+                    WHERE id = :pid
+                    """,
+                arguments: ["pid": record.personId])
+        }
+    }
+
+    public func setCentroid(personId: String, centroid: Data?, dims: Int?) async throws {
+        try await db.writer.write {
+            try $0.execute(
+                sql: "UPDATE persons SET centroid = ?, dims = ? WHERE id = ?",
+                arguments: [centroid, dims, personId])
+        }
+    }
+
+    /// 合併人物：voiceprints 與 cluster 指派全部搬到 target，來源刪除。
+    /// centroid 重算由呼叫端（IdentityService）負責。
+    public func merge(from sourceId: String, into targetId: String) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: "UPDATE voiceprints SET personId = ? WHERE personId = ?",
+                arguments: [targetId, sourceId])
+            try database.execute(
+                sql: "UPDATE speaker_clusters SET personId = ? WHERE personId = ?",
+                arguments: [targetId, sourceId])
+            try database.execute(
+                sql: "DELETE FROM collection_members WHERE personId = ?",
+                arguments: [sourceId])
+            try database.execute(
+                sql: "DELETE FROM persons WHERE id = ?", arguments: [sourceId])
+            try database.execute(
+                sql: """
+                    UPDATE persons SET voiceprintCount =
+                      (SELECT COUNT(*) FROM voiceprints WHERE personId = :pid)
+                    WHERE id = :pid
+                    """,
+                arguments: ["pid": targetId])
+        }
+    }
+}
