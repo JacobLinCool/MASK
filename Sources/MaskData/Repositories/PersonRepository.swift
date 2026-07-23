@@ -34,6 +34,15 @@ public struct PersonRepository: Sendable {
         _ = try await db.writer.write { try PersonRecord.deleteOne($0, key: id) }
     }
 
+    /// The app user ("me"), if onboarding has created one. At most one exists.
+    public func selfPerson() async throws -> PersonRecord? {
+        try await db.reader.read { database in
+            try PersonRecord
+                .filter(Column("isSelf") == true && Column("archivedAt") == nil)
+                .fetchOne(database)
+        }
+    }
+
     /// 場景「預先加入」的人物（collection_members 表；成員主體是衍生的，見 appearing）。
     public func members(ofCollection collectionId: String) async throws -> [PersonRecord] {
         try await db.reader.read { database in

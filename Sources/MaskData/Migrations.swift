@@ -153,6 +153,30 @@ enum Migrations {
             try db.execute(sql: "ALTER TABLE transcripts ADD COLUMN chunking TEXT")
         }
 
+        // Scenes become mandatory (via a default scene), persons gain aliases and a
+        // "self" flag, and scenes gain a hotword vocabulary. The default scene row itself
+        // is seeded idempotently at startup (ensureDefaultScene), not here.
+        migrator.registerMigration("v4-hotword-vocabulary") { db in
+            try db.execute(sql: """
+                ALTER TABLE collections ADD COLUMN isDefault INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE persons ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]';
+                ALTER TABLE persons ADD COLUMN isSelf INTEGER NOT NULL DEFAULT 0;
+
+                CREATE TABLE collection_vocabulary (
+                  id TEXT PRIMARY KEY,
+                  collectionId TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                  term TEXT NOT NULL,
+                  pinned INTEGER NOT NULL DEFAULT 0,
+                  addedAt TEXT NOT NULL,
+                  useCount INTEGER NOT NULL DEFAULT 0,
+                  UNIQUE (collectionId, term)
+                );
+
+                CREATE INDEX idx_collection_vocabulary_collection
+                  ON collection_vocabulary(collectionId);
+                """)
+        }
+
         return migrator
     }
 }

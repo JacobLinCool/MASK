@@ -71,6 +71,12 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
     public var id: String
     public var name: String
     public var note: String?
+    /// Alternative names / nicknames this person is called by. Stored as JSON. Fed as
+    /// hotwords (alongside `name`) so the model spells them correctly in transcripts.
+    public var aliases: [String]
+    /// Marks the app user themselves ("me"). At most one person has this set; seeded by
+    /// first-run onboarding and used as the default scene's sole hotword-contributing member.
+    public var isSelf: Bool
     public var colorHex: String?
     public var centroid: Data?
     public var dims: Int?
@@ -82,6 +88,8 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
         id: String = UUID().uuidString,
         name: String,
         note: String? = nil,
+        aliases: [String] = [],
+        isSelf: Bool = false,
         colorHex: String? = nil,
         centroid: Data? = nil,
         dims: Int? = nil,
@@ -92,6 +100,8 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
         self.id = id
         self.name = name
         self.note = note
+        self.aliases = aliases
+        self.isSelf = isSelf
         self.colorHex = colorHex
         self.centroid = centroid
         self.dims = dims

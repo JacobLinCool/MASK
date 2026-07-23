@@ -6,21 +6,62 @@ public struct CollectionRecord: Codable, Sendable, Equatable, Identifiable,
 {
     public static let databaseTableName = "collections"
 
+    /// Well-known id of the always-present default scene. Every recording without an
+    /// explicit scene is treated as belonging to this one (hotword source of last resort).
+    public static let defaultId = "default"
+
     public var id: String
     public var name: String
     public var note: String?
     public var createdAt: Date
+    /// The default scene — non-deletable, and the fallback for recordings with a null collectionId.
+    public var isDefault: Bool
 
     public init(
         id: String = UUID().uuidString,
         name: String,
         note: String? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        isDefault: Bool = false
     ) {
         self.id = id
         self.name = name
         self.note = note
         self.createdAt = createdAt
+        self.isDefault = isDefault
+    }
+}
+
+/// One term in a scene's hotword vocabulary. A scene may hold unlimited terms; only a
+/// bounded "active" subset is fed to the transcription model as hotwords (see
+/// `VocabularyRepository.activeTerms`). `pinned` terms are always active; the rest fill
+/// remaining slots newest-first. `useCount` is reserved for future frequency-based ordering.
+public struct CollectionVocabularyRecord: Codable, Sendable, Equatable, Identifiable,
+    FetchableRecord, PersistableRecord
+{
+    public static let databaseTableName = "collection_vocabulary"
+
+    public var id: String
+    public var collectionId: String
+    public var term: String
+    public var pinned: Bool
+    public var addedAt: Date
+    public var useCount: Int
+
+    public init(
+        id: String = UUID().uuidString,
+        collectionId: String,
+        term: String,
+        pinned: Bool = false,
+        addedAt: Date = Date(),
+        useCount: Int = 0
+    ) {
+        self.id = id
+        self.collectionId = collectionId
+        self.term = term
+        self.pinned = pinned
+        self.addedAt = addedAt
+        self.useCount = useCount
     }
 }
 

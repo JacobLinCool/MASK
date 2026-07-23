@@ -106,7 +106,8 @@ public actor MossTranscriber {
             chunkDuration: Float(seconds + 1),
             minChunkDuration: 0.0,
             repetitionPenalty: 1.0,
-            repetitionContextSize: 100
+            repetitionContextSize: 100,
+            prompt: options.prompt
         )
         let audio = MLXArray(samples)
         var segments: [MossSegment] = []
@@ -192,7 +193,8 @@ public actor MossTranscriber {
                     chunkDuration: Float(chunkSeconds + 1),
                     minChunkDuration: 0.0,
                     repetitionPenalty: 1.0,
-                    repetitionContextSize: 100
+                    repetitionContextSize: 100,
+                    prompt: options.prompt
                 )
 
                 func located(_ segment: MossSegment) -> MossSegment {

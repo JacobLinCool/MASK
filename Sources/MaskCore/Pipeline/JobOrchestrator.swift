@@ -71,6 +71,7 @@ public actor JobOrchestrator {
     private var isProcessing = false
     private var activeItem: WorkItem?
     private let settings: SettingsRepository
+    private let hotwordBuilder: HotwordPromptBuilder
 
     /// 重跑辨識時，新分群併回人工 cluster 的最低 cosine（同錄音同語者 ~0.99、
     /// 同麥克風不同人 ~0.48——兩側 margin 都很大）。
@@ -97,6 +98,7 @@ public actor JobOrchestrator {
         self.speakers = SpeakerRepository(database)
         self.identity = IdentityService(database)
         self.settings = SettingsRepository(database)
+        self.hotwordBuilder = HotwordPromptBuilder(database: database)
     }
 
     /// 建立錄音與任務並排入佇列。回傳後任務即在背景執行。
@@ -346,12 +348,15 @@ public actor JobOrchestrator {
             try await transition(pending.jobId, to: .decoding, progress: 0)
             let prepared = try await prepareAudio(
                 source: pending.sourceURL, recordingId: pending.recordingId)
+            let recording = try? await recordings.fetch(id: pending.recordingId)
+            let options = await applyingHotwords(
+                to: pending.options, collectionId: recording?.collectionId)
             try await transcribeAndFinish(
                 jobId: pending.jobId,
                 recordingId: pending.recordingId,
                 wavURL: prepared.wavURL,
                 durationSeconds: prepared.durationSeconds,
-                options: pending.options,
+                options: options,
                 chain: pending.chain,
                 resetDownstreamBeforePersist: false
             )
@@ -389,12 +394,14 @@ public actor JobOrchestrator {
                     recording.storedAudioPath ?? recording.originalFilePath ?? job.recordingId)
             }
 
+            let options = await applyingHotwords(
+                to: job.options, collectionId: recording.collectionId)
             try await transcribeAndFinish(
                 jobId: job.jobId,
                 recordingId: job.recordingId,
                 wavURL: wavURL,
                 durationSeconds: durationSeconds,
-                options: job.options,
+                options: options,
                 chain: job.chain,
                 resetDownstreamBeforePersist: true
             )
@@ -425,6 +432,20 @@ public actor JobOrchestrator {
     ///   刪除舊 transcripts（cascade segments＋embeddings）與全部 cluster（含人工）；
     ///   pipeline 上游失效，下游一律重置（人物與 voiceprints 保留）。
     ///   放在轉錄成功「之後」才重置，轉錄中途失敗不會弄丟既有資料。
+    /// Fills `options.prompt` with the scene's assembled hotword prompt, unless a prompt was
+    /// already set explicitly. Best-effort: any failure leaves options untouched so hotwords
+    /// never block transcription. A `nil` collectionId resolves to the default scene.
+    private func applyingHotwords(
+        to options: TranscriptionOptions, collectionId: String?
+    ) async -> TranscriptionOptions {
+        guard options.prompt == nil else { return options }
+        let assembled = (try? await hotwordBuilder.prompt(forCollection: collectionId)).flatMap { $0 }
+        guard let prompt = assembled else { return options }
+        var updated = options
+        updated.prompt = prompt
+        return updated
+    }
+
     private func transcribeAndFinish(
         jobId: String,
         recordingId: String,

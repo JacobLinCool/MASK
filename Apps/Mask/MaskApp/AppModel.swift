@@ -104,6 +104,8 @@ final class AppModel {
             await self.reloadRecordings()
             // 舊資料的人物補上持久配色（冪等）
             try? await self.services.identity.ensurePersonColors()
+            // 確保預設場景存在（每段錄音至少歸屬於它，也是 hotword 詞彙表的落腳處）
+            _ = try? await self.services.collections.ensureDefaultScene()
             await self.reloadPersons()
             await self.loadSummaryProvider()
             // 清掉過去刪除洩漏的孤兒音訊/peaks 檔

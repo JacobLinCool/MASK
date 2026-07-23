@@ -13,6 +13,7 @@ public struct MaskServices: Sendable {
     public let persons: PersonRepository
     public let speakers: SpeakerRepository
     public let collections: CollectionRepository
+    public let vocabulary: VocabularyRepository
     public let summaries: SummaryRepository
     public let codexSummaries: CodexSummaryBridge
     /// 摘要引擎是否可用（init 時評估；drawer 顯示用）
@@ -38,6 +39,7 @@ public struct MaskServices: Sendable {
         self.persons = PersonRepository(database)
         self.speakers = SpeakerRepository(database)
         self.collections = CollectionRepository(database)
+        self.vocabulary = VocabularyRepository(database)
         self.summaries = SummaryRepository(database)
         self.summaryEngineAvailable = summaryEngine.isAvailable
         self.identity = IdentityService(database)

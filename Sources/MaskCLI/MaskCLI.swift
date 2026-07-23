@@ -240,6 +240,7 @@ struct MaskCLI {
             speakerEngine: context.speakerEngine)
         await context.services.orchestrator.recoverInterruptedJobs()
         try? await context.services.identity.ensurePersonColors()
+        _ = try? await context.services.collections.ensureDefaultScene()
         let removed = (try? await context.services.cleanupOrphanFiles()) ?? 0
         if removed > 0 { eprint("已清除 \(removed) 個孤兒音訊/peaks 檔") }
         let server = MaskHTTPServer(

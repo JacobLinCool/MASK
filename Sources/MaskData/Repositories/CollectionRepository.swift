@@ -30,6 +30,21 @@ public struct CollectionRepository: Sendable {
         _ = try await db.writer.write { try CollectionRecord.deleteOne($0, key: id) }
     }
 
+    /// Idempotently seeds the always-present default scene. Called at startup (like
+    /// `ensurePersonColors`). `name` is a fallback label; UI may localize by `isDefault`.
+    @discardableResult
+    public func ensureDefaultScene(name: String = "Personal") async throws -> CollectionRecord {
+        try await db.writer.write { database in
+            if let existing = try CollectionRecord.fetchOne(database, key: CollectionRecord.defaultId) {
+                return existing
+            }
+            let scene = CollectionRecord(
+                id: CollectionRecord.defaultId, name: name, isDefault: true)
+            try scene.insert(database)
+            return scene
+        }
+    }
+
     public func memberIds(collectionId: String) async throws -> [String] {
         try await db.reader.read {
             try String.fetchAll(
