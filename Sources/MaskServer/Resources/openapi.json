@@ -5,10 +5,21 @@
     "description": "MASK 原生轉錄與語者分割 app 的本機 HTTP API。僅監聽 127.0.0.1；若設定了 token，除 /v1/health、/v1/openapi.json、/docs 外的端點都需要 `Authorization: Bearer <token>`。",
     "version": "0.6.0"
   },
-  "servers": [{ "url": "http://127.0.0.1:27121" }],
+  "servers": [
+    {
+      "url": "http://127.0.0.1:27121"
+    }
+  ],
   "paths": {
     "/v1/health": {
-      "get": { "summary": "服務狀態（免驗證）", "responses": { "200": { "description": "版本、port、錄音數" } } }
+      "get": {
+        "summary": "服務狀態（免驗證）",
+        "responses": {
+          "200": {
+            "description": "版本、port、錄音數"
+          }
+        }
+      }
     },
     "/v1/transcriptions": {
       "post": {
@@ -19,13 +30,26 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["path"],
+                "required": [
+                  "path"
+                ],
                 "properties": {
-                  "path": { "type": "string", "description": "本機音訊檔路徑（支援 ~）" },
-                  "title": { "type": "string" },
-                  "collectionId": { "type": "string", "description": "限縮語者辨識候選的 collection" },
+                  "path": {
+                    "type": "string",
+                    "description": "本機音訊檔路徑（支援 ~）"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "collectionId": {
+                    "type": "string",
+                    "description": "限縮語者辨識候選的 collection"
+                  },
                   "chain": {
-                    "type": "array", "items": { "type": "string" },
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
                     "description": "後處理 chain step ids；省略＝預設、[]＝跳過"
                   }
                 }
@@ -33,294 +57,925 @@
             }
           }
         },
-        "responses": { "202": { "description": "{jobId, recordingId}" }, "400": { "description": "檔案不存在等" } }
+        "responses": {
+          "202": {
+            "description": "{jobId, recordingId}"
+          },
+          "400": {
+            "description": "檔案不存在等"
+          }
+        }
       }
     },
     "/v1/jobs": {
       "get": {
         "summary": "任務列表",
-        "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "default": 100 } }],
-        "responses": { "200": { "description": "JobDTO 陣列" } }
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JobDTO 陣列"
+          }
+        }
       }
     },
     "/v1/jobs/{id}": {
       "get": {
         "summary": "查詢任務",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "JobDTO" }, "404": { "description": "不存在" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JobDTO"
+          },
+          "404": {
+            "description": "不存在"
+          }
+        }
       },
       "delete": {
         "summary": "取消排隊中的任務",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "{canceled: bool}；執行中的任務目前不可中斷" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{canceled: bool}；執行中的任務目前不可中斷"
+          }
+        }
       }
     },
     "/v1/jobs/{id}/events": {
       "get": {
         "summary": "任務進度事件流（SSE）",
         "description": "`event:` 類型：state / progress / segment / done / failed。連上先送狀態快照；終態後結束；每 15 秒 keep-alive。用 `curl -N` 訂閱。",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "text/event-stream" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream"
+          }
+        }
       }
     },
     "/v1/recordings": {
       "get": {
         "summary": "錄音列表",
-        "parameters": [{ "name": "limit", "in": "query", "schema": { "type": "integer", "default": 200 } }],
-        "responses": { "200": { "description": "RecordingDTO 陣列" } }
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RecordingDTO 陣列"
+          }
+        }
       }
     },
     "/v1/recordings/{id}": {
       "get": {
         "summary": "查詢錄音",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "RecordingDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RecordingDTO"
+          }
+        }
       },
       "patch": {
         "summary": "更新錄音（title / collectionId，空字串移除）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "更新後的 RecordingDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "更新後的 RecordingDTO"
+          }
+        }
       },
       "delete": {
         "summary": "刪除錄音（連帶 transcripts / segments）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "204": { "description": "已刪除" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已刪除"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/segments": {
       "get": {
         "summary": "active transcript 的 segments",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "offset", "in": "query", "schema": { "type": "integer" } },
-          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
         ],
-        "responses": { "200": { "description": "SegmentDTO 陣列（含三層語者欄位）" } }
+        "responses": {
+          "200": {
+            "description": "SegmentDTO 陣列（含三層語者欄位）"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/export": {
       "get": {
         "summary": "匯出逐字稿",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["txt", "md", "srt", "vtt", "json", "csv"], "default": "txt" } },
-          { "name": "text", "in": "query", "schema": { "type": "string", "enum": ["raw", "processed", "edited"], "default": "edited" } }
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "txt",
+                "md",
+                "srt",
+                "vtt",
+                "json",
+                "csv"
+              ],
+              "default": "txt"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "processed",
+                "edited"
+              ],
+              "default": "edited"
+            }
+          }
         ],
-        "responses": { "200": { "description": "檔案下載" } }
+        "responses": {
+          "200": {
+            "description": "檔案下載"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/audio": {
       "get": {
         "summary": "下載標準化音訊（16kHz mono wav）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "audio/wav" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "audio/wav"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/postprocess": {
       "post": {
         "summary": "重跑後處理 chain",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": { "chain": { "type": "array", "items": { "type": "string" }, "description": "[]＝清除後處理結果" } }
+                "properties": {
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "[]＝清除後處理結果"
+                  }
+                }
               }
             }
           }
         },
-        "responses": { "202": { "description": "{jobId}" } }
+        "responses": {
+          "202": {
+            "description": "{jobId}"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/speakers": {
       "get": {
         "summary": "語者 clusters（含人物指派狀態）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "SpeakerClusterDTO 陣列" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SpeakerClusterDTO 陣列"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/identify": {
       "post": {
         "summary": "重跑語者辨識（重用既有聲紋）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "202": { "description": "{jobId}" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "{jobId}"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/retranscribe": {
       "post": {
         "summary": "重新轉錄（pipeline 從頭重跑；逐字稿與語者標注重置，人物與聲紋保留）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "202": { "description": "{jobId}" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "{jobId}"
+          }
+        }
       }
     },
     "/v1/segments/{id}": {
       "patch": {
         "summary": "人工編修 segment 文字（textEdited；null 還原）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "更新後的 SegmentDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "更新後的 SegmentDTO"
+          }
+        }
       }
     },
     "/v1/summaries/templates": {
-      "get": { "summary": "可用的摘要模板", "responses": { "200": { "description": "SummaryTemplateDTO 陣列" } } }
+      "get": {
+        "summary": "可用的摘要模板",
+        "responses": {
+          "200": {
+            "description": "SummaryTemplateDTO 陣列"
+          }
+        }
+      }
     },
     "/v1/recordings/{id}/summaries": {
       "get": {
         "summary": "此錄音已生成的摘要（stale=true 表示逐字稿已改、內容過期）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "SummaryDTO 陣列（content 為 Markdown）" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SummaryDTO 陣列（content 為 Markdown）"
+          }
+        }
       },
       "post": {
         "summary": "生成摘要（按需；同模板重新生成即覆蓋）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["template"],
+                "required": [
+                  "template"
+                ],
                 "properties": {
-                  "template": { "type": "string", "enum": ["meeting_minutes", "tldr", "per_speaker"] }
+                  "template": {
+                    "type": "string",
+                    "enum": [
+                      "meeting_minutes",
+                      "tldr",
+                      "per_speaker"
+                    ]
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "202": { "description": "{jobId}；進度可訂 /v1/jobs/{id}/events" } }
+        "responses": {
+          "202": {
+            "description": "{jobId}；進度可訂 /v1/jobs/{id}/events"
+          }
+        }
       }
     },
     "/v1/codex/summary-jobs/{jobId}/context": {
       "get": {
         "summary": "Codex 讀取摘要工作 context",
         "description": "使用該工作的短效 `Authorization: Bearer <capability-token>`；不接受全域 API token 代替。",
-        "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "錄音標題、模板指示與含人物名稱的逐字稿" }, "401": { "description": "capability token 無效" } }
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "錄音標題、模板指示與含人物名稱的逐字稿"
+          },
+          "401": {
+            "description": "capability token 無效"
+          }
+        }
       }
     },
     "/v1/codex/summary-jobs/{jobId}/progress": {
       "post": {
         "summary": "Codex 回報可顯示的工作進度",
-        "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["fraction", "detail"], "properties": { "fraction": { "type": "number" }, "detail": { "type": "string" } } } } } },
-        "responses": { "200": { "description": "已更新" }, "401": { "description": "capability token 無效" } }
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fraction",
+                  "detail"
+                ],
+                "properties": {
+                  "fraction": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已更新"
+          },
+          "401": {
+            "description": "capability token 無效"
+          }
+        }
       }
     },
     "/v1/codex/summary-jobs/{jobId}/complete": {
       "post": {
         "summary": "Codex 回傳最終 Markdown 摘要",
-        "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["content"], "properties": { "content": { "type": "string" } } } } } },
-        "responses": { "200": { "description": "摘要已落庫，token 隨即失效" }, "401": { "description": "capability token 無效" } }
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "properties": {
+                  "content": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "摘要已落庫，token 隨即失效"
+          },
+          "401": {
+            "description": "capability token 無效"
+          }
+        }
       }
     },
     "/v1/codex/summary-jobs/{jobId}/fail": {
       "post": {
         "summary": "Codex 回報摘要工作失敗",
-        "parameters": [{ "name": "jobId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["message"], "properties": { "message": { "type": "string" } } } } } },
-        "responses": { "200": { "description": "工作已標記失敗，token 隨即失效" }, "401": { "description": "capability token 無效" } }
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "工作已標記失敗，token 隨即失效"
+          },
+          "401": {
+            "description": "capability token 無效"
+          }
+        }
       }
     },
     "/v1/postprocess/steps": {
-      "get": { "summary": "可用的後處理 steps 與可用性", "responses": { "200": { "description": "PostProcessStepInfo 陣列" } } }
+      "get": {
+        "summary": "可用的後處理 steps 與可用性",
+        "responses": {
+          "200": {
+            "description": "PostProcessStepInfo 陣列"
+          }
+        }
+      }
     },
     "/v1/speakers/{clusterId}/assign": {
       "post": {
         "summary": "指派 cluster 給人物（personId 或 newPersonName）",
         "description": "回寫聲紋樣本、重算人物 centroid、重評同錄音其他建議。",
-        "parameters": [{ "name": "clusterId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "更新後的 SpeakerClusterDTO" } }
+        "parameters": [
+          {
+            "name": "clusterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "更新後的 SpeakerClusterDTO"
+          }
+        }
       },
       "delete": {
         "summary": "解除指派",
-        "parameters": [{ "name": "clusterId", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "204": { "description": "已解除" } }
+        "parameters": [
+          {
+            "name": "clusterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已解除"
+          }
+        }
       }
     },
     "/v1/persons": {
       "get": {
         "summary": "人物列表",
-        "parameters": [{ "name": "includeArchived", "in": "query", "schema": { "type": "boolean" } }],
-        "responses": { "200": { "description": "PersonDTO 陣列" } }
+        "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PersonDTO 陣列"
+          }
+        }
       },
-      "post": { "summary": "建立人物", "responses": { "201": { "description": "PersonDTO" } } }
+      "post": {
+        "summary": "建立人物",
+        "responses": {
+          "201": {
+            "description": "PersonDTO"
+          }
+        }
+      }
     },
     "/v1/persons/embedding-space": {
       "get": {
         "summary": "聲紋空間：人物 embeddings 的 3D PCA 投影（視覺化用）",
-        "parameters": [{ "name": "ids", "in": "query", "schema": { "type": "string" }, "description": "personId 逗號分隔；留空＝全部未封存人物" }],
-        "responses": { "200": { "description": "{series:[{id,name,colorHex,points:[{id,kind,x,y,z,seconds,recordingId}]}], varianceExplained:[Double]}；kind=window|voiceprint|centroid" } }
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "personId 逗號分隔；留空＝全部未封存人物"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{series:[{id,name,colorHex,points:[{id,kind,x,y,z,seconds,recordingId}]}], varianceExplained:[Double]}；kind=window|voiceprint|centroid"
+          }
+        }
       }
     },
     "/v1/persons/{id}": {
       "get": {
         "summary": "查詢人物",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "PersonDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PersonDTO"
+          }
+        }
       },
       "patch": {
         "summary": "更新人物（name/note/colorHex/archived）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "PersonDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PersonDTO"
+          }
+        }
       },
       "delete": {
         "summary": "刪除人物",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "204": { "description": "已刪除" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已刪除"
+          }
+        }
       }
     },
     "/v1/persons/{id}/merge": {
       "post": {
         "summary": "把 sourceId 合併進此人物（聲紋與指派搬移）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "合併後的 PersonDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "合併後的 PersonDTO"
+          }
+        }
       }
     },
     "/v1/persons/{id}/voiceprints": {
       "get": {
         "summary": "人物的聲紋樣本",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "VoiceprintDTO 陣列" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VoiceprintDTO 陣列"
+          }
+        }
       }
     },
     "/v1/voiceprints/{id}": {
       "delete": {
         "summary": "刪除聲紋樣本",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "204": { "description": "已刪除" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已刪除"
+          }
+        }
       }
     },
     "/v1/collections": {
-      "get": { "summary": "場景列表（memberIds=預先加入；appearingPersonIds=衍生成員）", "responses": { "200": { "description": "CollectionDTO 陣列" } } },
-      "post": { "summary": "建立場景", "responses": { "201": { "description": "CollectionDTO" } } }
+      "get": {
+        "summary": "場景列表（memberIds=預先加入；appearingPersonIds=衍生成員）",
+        "responses": {
+          "200": {
+            "description": "CollectionDTO 陣列"
+          }
+        }
+      },
+      "post": {
+        "summary": "建立場景",
+        "responses": {
+          "201": {
+            "description": "CollectionDTO"
+          }
+        }
+      }
     },
     "/v1/collections/{id}": {
       "delete": {
         "summary": "刪除場景（錄音與人物保留）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "204": { "description": "已刪除" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已刪除"
+          }
+        }
       }
     },
     "/v1/collections/{id}/members": {
       "put": {
         "summary": "設定 collection 成員（整組取代）",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "CollectionDTO" } }
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CollectionDTO"
+          }
+        }
       }
     },
     "/v1/stats/overview": {
-      "get": { "summary": "統計總覽", "responses": { "200": { "description": "錄音數、總時長、總字數、人物數" } } }
+      "get": {
+        "summary": "統計總覽",
+        "responses": {
+          "200": {
+            "description": "錄音數、總時長、總字數、人物數"
+          }
+        }
+      }
     },
     "/v1/stats/persons": {
       "get": {
         "summary": "每人發言統計（時長／字數／錄音數）",
-        "parameters": [{ "name": "collectionId", "in": "query", "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "PersonStats 陣列" } }
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PersonStats 陣列"
+          }
+        }
       }
     },
     "/v1/stats/collections": {
-      "get": { "summary": "各 collection 統計", "responses": { "200": { "description": "CollectionStats 陣列" } } }
+      "get": {
+        "summary": "各 collection 統計",
+        "responses": {
+          "200": {
+            "description": "CollectionStats 陣列"
+          }
+        }
+      }
     },
     "/v1/live/sessions": {
       "post": {
@@ -331,10 +986,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "collectionId": { "type": "string" },
+                  "collectionId": {
+                    "type": "string"
+                  },
                   "source": {
                     "type": "string",
-                    "enum": ["microphone", "system", "both"],
+                    "enum": [
+                      "microphone",
+                      "system",
+                      "both"
+                    ],
                     "default": "microphone",
                     "description": "音訊來源：麥克風／系統音訊／兩者混合（線上會議）"
                   }
@@ -343,18 +1004,146 @@
             }
           }
         },
-        "responses": { "201": { "description": "{sessionId}" }, "400": { "description": "已有進行中的 session" } }
+        "responses": {
+          "201": {
+            "description": "{sessionId}"
+          },
+          "400": {
+            "description": "已有進行中的 session"
+          }
+        }
       },
-      "delete": { "summary": "放棄目前 session（不存檔）", "responses": { "204": { "description": "已放棄" } } }
+      "delete": {
+        "summary": "放棄目前 session（不存檔）",
+        "responses": {
+          "204": {
+            "description": "已放棄"
+          }
+        }
+      }
     },
     "/v1/live/stop": {
-      "post": { "summary": "停止並存檔為 recording", "responses": { "200": { "description": "{recordingId}；隨後自動排入 identify＋postprocess job" } } }
+      "post": {
+        "summary": "停止並存檔為 recording",
+        "responses": {
+          "200": {
+            "description": "{recordingId}；隨後自動排入 identify＋postprocess job"
+          }
+        }
+      }
     },
     "/v1/live/events": {
       "get": {
         "summary": "即時事件流（WebSocket）",
         "description": "訊息 JSON `type`：state / level / turnStarted / turnFinal / failed / saved。",
-        "responses": { "101": { "description": "Switching Protocols" } }
+        "responses": {
+          "101": {
+            "description": "Switching Protocols"
+          }
+        }
+      }
+    },
+    "/v1/collections/{id}/vocabulary": {
+      "get": {
+        "summary": "場景詞彙表（active=是否在啟用集內）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VocabularyTermDTO 陣列"
+          }
+        }
+      },
+      "post": {
+        "summary": "新增詞彙（term, pinned?）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "VocabularyTermDTO"
+          },
+          "404": {
+            "description": "場景不存在"
+          }
+        }
+      }
+    },
+    "/v1/vocabulary/{termId}": {
+      "patch": {
+        "summary": "設定詞彙 pinned",
+        "parameters": [
+          {
+            "name": "termId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已更新"
+          }
+        }
+      },
+      "delete": {
+        "summary": "刪除詞彙",
+        "parameters": [
+          {
+            "name": "termId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已刪除"
+          }
+        }
+      }
+    },
+    "/v1/self": {
+      "get": {
+        "summary": "使用者身分（me）",
+        "responses": {
+          "200": {
+            "description": "SelfPersonDTO"
+          },
+          "404": {
+            "description": "尚未設定"
+          }
+        }
+      },
+      "put": {
+        "summary": "建立/更新使用者身分（name, aliases）",
+        "responses": {
+          "200": {
+            "description": "SelfPersonDTO"
+          },
+          "201": {
+            "description": "SelfPersonDTO"
+          }
+        }
       }
     }
   }

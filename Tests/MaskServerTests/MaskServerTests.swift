@@ -373,3 +373,84 @@ struct MaskHTTPServerTests {
         #expect(expired.statusCode == 404)
     }
 }
+
+@Suite("Vocabulary + self API", .serialized)
+struct VocabularyAPITests {
+
+    private func json(_ object: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: object)
+    }
+
+    private var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601  // matches the server's encoder
+        return d
+    }
+
+    @Test("場景詞彙表 CRUD＋去重＋active 標記")
+    func vocabularyCRUD() async throws {
+        let env = try await TestEnvironment.start()
+        defer { Task { await env.cleanup() } }
+
+        let (cData, cResp) = try await env.request(
+            "POST", "v1/collections", body: try json(["name": "工作"]))
+        #expect(cResp.statusCode == 201)
+        let collection = try decoder.decode(CollectionDTO.self, from: cData)
+
+        let base = "v1/collections/\(collection.id)/vocabulary"
+        let (_, add1) = try await env.request("POST", base, body: try json(["term": "易用性評估"]))
+        #expect(add1.statusCode == 201)
+        // 重複詞：去重（仍成功回應，但清單不增加）
+        _ = try await env.request("POST", base, body: try json(["term": "易用性評估"]))
+        let (pinData, add2) = try await env.request(
+            "POST", base, body: try json(["term": "京都", "pinned": true]))
+        #expect(add2.statusCode == 201)
+        let pinnedTerm = try decoder.decode(VocabularyTermDTO.self, from: pinData)
+        #expect(pinnedTerm.pinned)
+
+        let (listData, listResp) = try await env.request("GET", base)
+        #expect(listResp.statusCode == 200)
+        let terms = try decoder.decode([VocabularyTermDTO].self, from: listData)
+        #expect(terms.count == 2, "重複詞應去重")
+        let allActive = terms.allSatisfy { $0.active }
+        #expect(allActive, "兩詞都在啟用集")
+
+        // 刪除一個 → 剩一個
+        let deleteId = try #require(terms.first { $0.term == "易用性評估" }?.id)
+        let (_, delResp) = try await env.request("DELETE", "v1/vocabulary/\(deleteId)")
+        #expect(delResp.statusCode == 204)
+        let (afterData, _) = try await env.request("GET", base)
+        let after = try decoder.decode([VocabularyTermDTO].self, from: afterData)
+        #expect(after.map(\.term) == ["京都"])
+    }
+
+    @Test("self 人物 onboarding：未設定 404、PUT 建立、GET 取回")
+    func selfPerson() async throws {
+        let env = try await TestEnvironment.start()
+        defer { Task { await env.cleanup() } }
+
+        let (_, missing) = try await env.request("GET", "v1/self")
+        #expect(missing.statusCode == 404)
+
+        let (putData, putResp) = try await env.request(
+            "PUT", "v1/self", body: try json(["name": "浩前", "aliases": ["小前", "阿前"]]))
+        #expect(putResp.statusCode == 201)
+        let created = try JSONDecoder().decode(SelfPersonDTO.self, from: putData)
+        #expect(created.name == "浩前")
+        #expect(created.aliases == ["小前", "阿前"])
+
+        let (getData, getResp) = try await env.request("GET", "v1/self")
+        #expect(getResp.statusCode == 200)
+        let fetched = try JSONDecoder().decode(SelfPersonDTO.self, from: getData)
+        #expect(fetched.id == created.id)
+        #expect(fetched.aliases == ["小前", "阿前"])
+
+        // 再次 PUT 應更新同一個（不新建）
+        let (upData, upResp) = try await env.request(
+            "PUT", "v1/self", body: try json(["name": "浩前", "aliases": ["阿前仔"]]))
+        #expect(upResp.statusCode == 200)
+        let updated = try JSONDecoder().decode(SelfPersonDTO.self, from: upData)
+        #expect(updated.id == created.id, "self 唯一，PUT 為 upsert")
+        #expect(updated.aliases == ["阿前仔"])
+    }
+}

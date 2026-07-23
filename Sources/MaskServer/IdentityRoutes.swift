@@ -53,6 +53,8 @@ struct CollectionDTO: Codable {
     var memberIds: [String]
     /// 衍生成員：曾在此場景錄音中被確認的人物（自動，不可移除）
     var appearingPersonIds: [String] = []
+    /// 預設場景：不可刪除，且是 collectionId 為 null 的錄音的歸屬與 hotword 詞彙表落腳處
+    var isDefault: Bool = false
     var createdAt: Date
 }
 
@@ -225,6 +227,7 @@ extension MaskHTTPServer {
                         id: collection.id, name: collection.name, note: collection.note,
                         memberIds: members,
                         appearingPersonIds: appearing.map(\.id),
+                        isDefault: collection.isDefault,
                         createdAt: collection.createdAt))
             }
             return Self.json(dtos)
@@ -264,7 +267,8 @@ extension MaskHTTPServer {
             return Self.json(
                 CollectionDTO(
                     id: collection.id, name: collection.name, note: collection.note,
-                    memberIds: body.personIds, createdAt: collection.createdAt))
+                    memberIds: body.personIds, isDefault: collection.isDefault,
+                    createdAt: collection.createdAt))
         }
     }
 }

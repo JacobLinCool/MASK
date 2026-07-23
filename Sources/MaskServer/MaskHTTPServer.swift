@@ -309,6 +309,9 @@ public actor MaskHTTPServer {
         // 語者／人物／Collections
         await registerIdentityRoutes(on: server)
 
+        // 場景詞彙表（hotword）＋ 使用者身分（onboarding）
+        await registerVocabularyRoutes(on: server)
+
         // 摘要
         await registerSummaryRoutes(on: server)
         await registerCodexSummaryRoutes(on: server)
