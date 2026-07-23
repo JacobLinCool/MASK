@@ -63,7 +63,17 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
     public var engine: String
     public var modelRevision: String?
     public var postprocessChain: String?
+    /// 這份 transcript 的原始切塊方式；界定 MOSS local speaker label 的 scope。
+    /// nil＝欄位加入前的舊資料。
+    public var chunking: Chunking?
     public var createdAt: Date
+
+    public enum Chunking: String, Codable, Sendable {
+        /// 檔案切塊（低能量點下刀）：S0x 只在各塊內有意義
+        case file
+        /// live 逐 turn（chunkIndex＝turnId）：S0x 只在各 turn 內有意義
+        case turn
+    }
 
     public init(
         id: String = UUID().uuidString,
@@ -71,6 +81,7 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
         engine: String,
         modelRevision: String? = nil,
         postprocessChain: String? = nil,
+        chunking: Chunking? = nil,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -78,6 +89,7 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
         self.engine = engine
         self.modelRevision = modelRevision
         self.postprocessChain = postprocessChain
+        self.chunking = chunking
         self.createdAt = createdAt
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 import MaskData
 
-/// 聲紋抽取視窗：同（chunkIndex, localLabel）的連續發言合併成 3–10 秒。
+/// 聲紋抽取視窗：同一 speaker key 的相鄰發言合併成 3–10 秒。
 public struct EmbeddingWindow: Sendable, Equatable {
     public var segmentIds: [String]
     /// segment_embeddings 以此為 key（視窗第一個 segment）。
@@ -15,9 +15,10 @@ public struct EmbeddingWindow: Sendable, Equatable {
 }
 
 public enum EmbeddingWindowBuilder {
-
+    /// 依高精度 diarization 的 recording-level speaker assignment 建 voiceprint 視窗。
     public static func build(
         segments: [SegmentRecord],
+        speakerBySegmentId: [String: String],
         minSeconds: Double = 3.0,
         maxSeconds: Double = 10.0,
         dropShorterThan: Double = 1.0
@@ -33,13 +34,14 @@ public enum EmbeddingWindowBuilder {
         }
 
         for segment in segments.sorted(by: { $0.idx < $1.idx }) {
-            guard let label = segment.localSpeakerLabel else {
+            guard let label = speakerBySegmentId[segment.id] else {
                 close()
                 continue
             }
             let sameRun =
                 current != nil && current!.chunkIndex == segment.chunkIndex
                 && current!.label == label
+                && segment.startTime - current!.end <= 1.0
 
             if !sameRun {
                 close()

@@ -210,8 +210,8 @@ private struct AboutTab: View {
                     "mlx-audio-swift",
                     String(localized: "Prince Canuma（MIT）— MLX 音訊模型框架"))
                 attribution(
-                    String(localized: "WeSpeaker 聲紋模型（FluidAudio 轉換）"),
-                    String(localized: "CC-BY-4.0 — 語者 embedding；FluidAudio SDK（Apache 2.0）"))
+                    String(localized: "Community-1＋WeSpeaker 語者模型（FluidAudio 轉換）"),
+                    String(localized: "離線 segmentation、PLDA/VBx clustering 與語者 embedding；FluidAudio SDK（Apache 2.0）"))
                 attribution(
                     "Smart Turn v3", String(localized: "Pipecat（BSD-2-Clause）— 語意斷句"))
                 attribution(

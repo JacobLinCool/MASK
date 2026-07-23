@@ -91,15 +91,20 @@ struct TranscriptExporterTests {
         #expect(ExportTextLayer.processed.text(from: rawOnly) == "原文")
     }
 
-    @Test("speakerNames 對映（M4 人名替換介面）")
+    @Test("speakerNames 以 clusterId 對映人名；無 cluster 退回塊內標籤")
     func speakerNames() {
         let records = [
             SegmentRecord(
                 transcriptId: "t", idx: 0, startTime: 0, endTime: 1,
-                textRaw: "hi", localSpeakerLabel: "S01")
+                textRaw: "hi", localSpeakerLabel: "S01", clusterId: "c1"),
+            SegmentRecord(
+                transcriptId: "t", idx: 1, startTime: 1, endTime: 2,
+                textRaw: "yo", chunkIndex: 1, localSpeakerLabel: "S01"),
         ]
         let rows = TranscriptExporter.rows(
-            from: records, layer: .raw, speakerNames: ["S01": "小明"])
+            from: records, layer: .raw, speakerNames: ["c1": "小明"])
         #expect(rows[0].speaker == "小明")
+        // 不同塊的 S01 不是同一人——沒有 cluster 對映時保留 raw 標籤而非借用 c1 的名字
+        #expect(rows[1].speaker == "S01")
     }
 }

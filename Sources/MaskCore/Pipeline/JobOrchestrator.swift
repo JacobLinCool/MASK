@@ -5,7 +5,7 @@ import MaskData
 /// 狀態機（M1）：queued → decoding → transcribing → done / failed
 public actor JobOrchestrator {
     private let engine: any TranscriptionEngine
-    private let embedder: (any SpeakerEmbeddingEngine)?
+    private let speakerEngine: (any SpeakerAttributionEngine)?
     private let preparer: AudioPreparer
     private let bus: JobEventBus
     private let jobs: JobRepository
@@ -21,6 +21,13 @@ public actor JobOrchestrator {
         var jobId: String
         var recordingId: String
         var sourceURL: URL
+        var options: TranscriptionOptions
+        var chain: [String]
+    }
+
+    private struct RetranscribeJob: Sendable {
+        var jobId: String
+        var recordingId: String
         var options: TranscriptionOptions
         var chain: [String]
     }
@@ -44,6 +51,7 @@ public actor JobOrchestrator {
 
     private enum WorkItem: Sendable {
         case transcribe(PendingJob)
+        case retranscribe(RetranscribeJob)
         case postprocess(PostprocessJob)
         case identify(IdentifyJob)
         case summarize(SummarizeJob)
@@ -51,6 +59,7 @@ public actor JobOrchestrator {
         var jobId: String {
             switch self {
             case .transcribe(let job): return job.jobId
+            case .retranscribe(let job): return job.jobId
             case .postprocess(let job): return job.jobId
             case .identify(let job): return job.jobId
             case .summarize(let job): return job.jobId
@@ -70,13 +79,13 @@ public actor JobOrchestrator {
     public init(
         database: AppDatabase,
         engine: any TranscriptionEngine,
-        embedder: (any SpeakerEmbeddingEngine)? = nil,
+        speakerEngine: (any SpeakerAttributionEngine)? = nil,
         summaryEngine: any SummaryEngine = FoundationModelSummaryEngine(),
         dataDirectory: URL,
         bus: JobEventBus
     ) {
         self.engine = engine
-        self.embedder = embedder
+        self.speakerEngine = speakerEngine
         self.summaryEngine = summaryEngine
         self.persons = PersonRepository(database)
         self.summaries = SummaryRepository(database)
@@ -131,6 +140,57 @@ public actor JobOrchestrator {
         return (job.id, recording.id)
     }
 
+    /// 重新轉錄既有錄音——pipeline 從頭重跑。
+    /// 新逐字稿產出時會重置全部下游：舊 transcripts（含人工編修文字、cascade 連帶
+    /// segments 與 embeddings）與全部語者 cluster（含人工指派）都會清掉重建；
+    /// 人物與 voiceprints 是跨錄音知識，保留——新 cluster 會自動再比對回來。
+    /// 同錄音已有排隊／執行中的重新轉錄時回傳既有任務。
+    public func enqueueRetranscribe(
+        recordingId: String,
+        options: TranscriptionOptions = TranscriptionOptions(),
+        chain: [String]? = nil
+    ) async throws -> String {
+        func matches(_ item: WorkItem?) -> String? {
+            if case .retranscribe(let job) = item, job.recordingId == recordingId {
+                return job.jobId
+            }
+            return nil
+        }
+        if let existing = matches(activeItem) { return existing }
+        for item in queue {
+            if let existing = matches(item) { return existing }
+        }
+
+        guard let recording = try await recordings.fetch(id: recordingId) else {
+            throw MaskError.jobNotFound("錄音 \(recordingId)")
+        }
+        let hasAudio = [recording.storedAudioPath, recording.originalFilePath]
+            .compactMap { $0 }
+            .contains { FileManager.default.fileExists(atPath: $0) }
+        guard hasAudio else {
+            throw MaskError.fileNotFound(
+                recording.storedAudioPath ?? recording.originalFilePath ?? recordingId)
+        }
+
+        let resolvedChain: [String]
+        if let chain {
+            resolvedChain = chain
+        } else {
+            let raw = try? await settings.get(SettingsRepository.Key.postprocessDefaultChain)
+            resolvedChain = PostProcessRegistry.parseChain(raw ?? nil)
+        }
+
+        let job = JobRecord(kind: .retranscribe, recordingId: recordingId)
+        try await jobs.insert(job)
+        queue.append(
+            .retranscribe(
+                RetranscribeJob(
+                    jobId: job.id, recordingId: recordingId,
+                    options: options, chain: resolvedChain)))
+        processNextIfIdle()
+        return job.id
+    }
+
     /// 對既有錄音的 active transcript 重跑後處理 chain。
     public func enqueuePostprocess(
         recordingId: String,
@@ -151,9 +211,9 @@ public actor JobOrchestrator {
         return job.id
     }
 
-    /// 重跑語者辨識（embedding 已存在則重用，只重做 clustering＋比對）。
+    /// 重跑完整離線 diarization 與 voiceprint 抽取；人工修正保留。
     public func enqueueIdentify(recordingId: String) async throws -> String {
-        guard embedder != nil else {
+        guard speakerEngine != nil else {
             throw MaskError.engineReturnedNoResult
         }
         guard let recording = try await recordings.fetch(id: recordingId),
@@ -261,6 +321,8 @@ public actor JobOrchestrator {
             switch next {
             case .transcribe(let pending):
                 await self.run(pending)
+            case .retranscribe(let job):
+                await self.runRetranscribe(job)
             case .postprocess(let job):
                 await self.runPostprocess(job)
             case .identify(let job):
@@ -268,7 +330,7 @@ public actor JobOrchestrator {
             case .summarize(let job):
                 await self.runSummarize(job)
             }
-            await self.didFinishProcessing()
+            self.didFinishProcessing()
         }
     }
 
@@ -282,106 +344,183 @@ public actor JobOrchestrator {
         do {
             // decoding
             try await transition(pending.jobId, to: .decoding, progress: 0)
-            let preparer = self.preparer
-            let sourceURL = pending.sourceURL
-            let recordingId = pending.recordingId
-            let prepared = try await Task.detached(priority: .userInitiated) {
-                try preparer.prepare(source: sourceURL, recordingId: recordingId)
-            }.value
-
-            if var recording = try await recordings.fetch(id: pending.recordingId) {
-                recording.storedAudioPath = prepared.wavURL.path
-                recording.peaksPath = prepared.peaksURL.path
-                recording.durationSeconds = prepared.durationSeconds
-                try await recordings.update(recording)
-            }
-
-            // transcribing（進度映射 0.05 → 0.95）
-            try await transition(pending.jobId, to: .transcribing, progress: 0.05)
-            var result: TranscriptionResult?
-            var lastDBWrite = ContinuousClock.now
-            // chain 中的快速步驟（簡轉繁等）即時套用在逐段顯示上
-            let streamingSteps = PostProcessRegistry.streamingSteps(for: pending.chain)
-
-            for try await event in engine.transcribe(
-                audioURL: prepared.wavURL,
+            let prepared = try await prepareAudio(
+                source: pending.sourceURL, recordingId: pending.recordingId)
+            try await transcribeAndFinish(
+                jobId: pending.jobId,
+                recordingId: pending.recordingId,
+                wavURL: prepared.wavURL,
                 durationSeconds: prepared.durationSeconds,
-                options: pending.options
-            ) {
-                switch event {
-                case .progress(let fraction, let detail):
-                    let overall = 0.05 + fraction * 0.65
-                    await bus.publish(
-                        .progress(jobId: pending.jobId, fraction: overall, detail: detail))
-                    if ContinuousClock.now - lastDBWrite > .milliseconds(500) {
-                        try? await jobs.updateProgress(id: pending.jobId, progress: overall)
-                        lastDBWrite = ContinuousClock.now
-                    }
-                case .partial(let segments):
-                    var display = segments
-                    if !streamingSteps.isEmpty {
-                        for index in display.indices {
-                            display[index].text = await PostProcessRegistry.apply(
-                                streamingSteps, to: display[index].text)
-                        }
-                    }
-                    await bus.publish(
-                        .partialSegments(jobId: pending.jobId, segments: display))
-                case .finished(let final):
-                    result = final
-                }
-            }
-            guard let result else { throw MaskError.engineReturnedNoResult }
-
-            // 落地 transcript + segments
-            let transcript = TranscriptRecord(recordingId: pending.recordingId, engine: "moss")
-            let segmentRecords = result.segments.enumerated().map { index, segment in
-                SegmentRecord(
-                    transcriptId: transcript.id,
-                    idx: index,
-                    startTime: segment.start,
-                    endTime: segment.end,
-                    textRaw: segment.text,
-                    charCount: TextMetrics.charCount(segment.text),
-                    chunkIndex: segment.chunkIndex,
-                    localSpeakerLabel: segment.speakerLabel
-                )
-            }
-            try await transcripts.insertTranscript(transcript, segments: segmentRecords)
-
-            // embedding + identifying（0.70 → 0.85）
-            if embedder != nil {
-                try await transition(pending.jobId, to: .embedding, progress: 0.70)
-                try await runIdentification(
-                    jobId: pending.jobId,
-                    recordingId: pending.recordingId,
-                    transcriptId: transcript.id,
-                    embeddingRange: 0.70..<0.78,
-                    identifyRange: 0.78..<0.85
-                )
-            }
-
-            // postprocessing（0.85 → 1.0）
-            if !pending.chain.isEmpty {
-                try await transition(pending.jobId, to: .postprocessing, progress: 0.85)
-                try await applyChain(
-                    jobId: pending.jobId, transcriptId: transcript.id,
-                    chain: pending.chain, progressRange: 0.85..<1.0)
-            }
-
-            try await jobs.updateState(id: pending.jobId, state: .done, progress: 1.0)
-            await bus.publish(.stateChanged(jobId: pending.jobId, state: .done, stage: nil))
-            await bus.publish(
-                .completed(
-                    jobId: pending.jobId,
-                    recordingId: pending.recordingId,
-                    transcriptId: transcript.id
-                ))
+                options: pending.options,
+                chain: pending.chain,
+                resetDownstreamBeforePersist: false
+            )
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             try? await jobs.updateState(id: pending.jobId, state: .failed, error: message)
             await bus.publish(.failed(jobId: pending.jobId, message: message))
         }
+    }
+
+    /// 重新轉錄：優先用既有音訊副本（已是 16k mono wav）；副本遺失才從原始檔重新解碼。
+    private func runRetranscribe(_ job: RetranscribeJob) async {
+        do {
+            guard let recording = try await recordings.fetch(id: job.recordingId) else {
+                throw MaskError.jobNotFound("錄音 \(job.recordingId)")
+            }
+
+            let wavURL: URL
+            let durationSeconds: Double
+            if let stored = recording.storedAudioPath,
+                FileManager.default.fileExists(atPath: stored)
+            {
+                wavURL = URL(fileURLWithPath: stored)
+                durationSeconds = recording.durationSeconds
+            } else if let original = recording.originalFilePath,
+                FileManager.default.fileExists(atPath: original)
+            {
+                try await transition(job.jobId, to: .decoding, progress: 0)
+                let prepared = try await prepareAudio(
+                    source: URL(fileURLWithPath: original), recordingId: job.recordingId)
+                wavURL = prepared.wavURL
+                durationSeconds = prepared.durationSeconds
+            } else {
+                throw MaskError.fileNotFound(
+                    recording.storedAudioPath ?? recording.originalFilePath ?? job.recordingId)
+            }
+
+            try await transcribeAndFinish(
+                jobId: job.jobId,
+                recordingId: job.recordingId,
+                wavURL: wavURL,
+                durationSeconds: durationSeconds,
+                options: job.options,
+                chain: job.chain,
+                resetDownstreamBeforePersist: true
+            )
+        } catch {
+            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
+            await bus.publish(.failed(jobId: job.jobId, message: message))
+        }
+    }
+
+    /// 解碼並落地音訊副本＋peaks，回寫 recording 的路徑與時長。
+    private func prepareAudio(source: URL, recordingId: String) async throws -> PreparedAudio {
+        let preparer = self.preparer
+        let prepared = try await Task.detached(priority: .userInitiated) {
+            try preparer.prepare(source: source, recordingId: recordingId)
+        }.value
+        if var recording = try await recordings.fetch(id: recordingId) {
+            recording.storedAudioPath = prepared.wavURL.path
+            recording.peaksPath = prepared.peaksURL.path
+            recording.durationSeconds = prepared.durationSeconds
+            try await recordings.update(recording)
+        }
+        return prepared
+    }
+
+    /// 轉錄共用尾段：引擎串流 → 落地 transcript → 語者辨識 → 後處理 → done。
+    /// - Parameter resetDownstreamBeforePersist: 重新轉錄時為 true——新結果落地前
+    ///   刪除舊 transcripts（cascade segments＋embeddings）與全部 cluster（含人工）；
+    ///   pipeline 上游失效，下游一律重置（人物與 voiceprints 保留）。
+    ///   放在轉錄成功「之後」才重置，轉錄中途失敗不會弄丟既有資料。
+    private func transcribeAndFinish(
+        jobId: String,
+        recordingId: String,
+        wavURL: URL,
+        durationSeconds: Double,
+        options: TranscriptionOptions,
+        chain: [String],
+        resetDownstreamBeforePersist: Bool
+    ) async throws {
+        // transcribing（進度映射 0.05 → 0.95）
+        try await transition(jobId, to: .transcribing, progress: 0.05)
+        var result: TranscriptionResult?
+        var lastDBWrite = ContinuousClock.now
+        // chain 中的快速步驟（簡轉繁等）即時套用在逐段顯示上
+        let streamingSteps = PostProcessRegistry.streamingSteps(for: chain)
+
+        for try await event in engine.transcribe(
+            audioURL: wavURL,
+            durationSeconds: durationSeconds,
+            options: options
+        ) {
+            switch event {
+            case .progress(let fraction, let detail):
+                let overall = 0.05 + fraction * 0.65
+                await bus.publish(
+                    .progress(jobId: jobId, fraction: overall, detail: detail))
+                if ContinuousClock.now - lastDBWrite > .milliseconds(500) {
+                    try? await jobs.updateProgress(id: jobId, progress: overall)
+                    lastDBWrite = ContinuousClock.now
+                }
+            case .partial(let segments):
+                var display = segments
+                if !streamingSteps.isEmpty {
+                    for index in display.indices {
+                        display[index].text = await PostProcessRegistry.apply(
+                            streamingSteps, to: display[index].text)
+                    }
+                }
+                await bus.publish(
+                    .partialSegments(jobId: jobId, segments: display))
+            case .finished(let final):
+                result = final
+            }
+        }
+        guard let result else { throw MaskError.engineReturnedNoResult }
+
+        if resetDownstreamBeforePersist {
+            try await transcripts.deleteAll(recordingId: recordingId)
+            try await speakers.deleteAllClusters(recordingId: recordingId)
+        }
+
+        // 落地 transcript + segments
+        let transcript = TranscriptRecord(
+            recordingId: recordingId, engine: "moss", chunking: .file)
+        let segmentRecords = result.segments.enumerated().map { index, segment in
+            SegmentRecord(
+                transcriptId: transcript.id,
+                idx: index,
+                startTime: segment.start,
+                endTime: segment.end,
+                textRaw: segment.text,
+                charCount: TextMetrics.charCount(segment.text),
+                chunkIndex: segment.chunkIndex,
+                localSpeakerLabel: segment.speakerLabel
+            )
+        }
+        try await transcripts.insertTranscript(transcript, segments: segmentRecords)
+
+        // embedding + identifying（0.70 → 0.85）
+        if speakerEngine != nil {
+            try await transition(jobId, to: .embedding, progress: 0.70)
+            try await runIdentification(
+                jobId: jobId,
+                recordingId: recordingId,
+                transcriptId: transcript.id,
+                embeddingRange: 0.70..<0.78,
+                identifyRange: 0.78..<0.85
+            )
+        }
+
+        // postprocessing（0.85 → 1.0）
+        if !chain.isEmpty {
+            try await transition(jobId, to: .postprocessing, progress: 0.85)
+            try await applyChain(
+                jobId: jobId, transcriptId: transcript.id,
+                chain: chain, progressRange: 0.85..<1.0)
+        }
+
+        try await jobs.updateState(id: jobId, state: .done, progress: 1.0)
+        await bus.publish(.stateChanged(jobId: jobId, state: .done, stage: nil))
+        await bus.publish(
+            .completed(
+                jobId: jobId,
+                recordingId: recordingId,
+                transcriptId: transcript.id
+            ))
     }
 
     private func runIdentify(_ job: IdentifyJob) async {
@@ -410,7 +549,8 @@ public actor JobOrchestrator {
         }
     }
 
-    /// 聲紋抽取＋clustering＋人物比對。embedding 已存在的視窗直接重用（識別重跑快很多）。
+    /// 多視角 recording-level attribution → voiceprint → 持久人物比對。
+    /// MOSS 原始 label 保留供審計，但任何上游 cluster 都不是最終 identity。
     private func runIdentification(
         jobId: String,
         recordingId: String,
@@ -418,39 +558,77 @@ public actor JobOrchestrator {
         embeddingRange: Range<Double>,
         identifyRange: Range<Double>
     ) async throws {
-        guard let embedder else { return }
+        guard let speakerEngine else { return }
         guard let recording = try await recordings.fetch(id: recordingId),
             let wavPath = recording.storedAudioPath
         else { return }
 
         let wavURL = URL(fileURLWithPath: wavPath)
         let segments = try await transcripts.segments(transcriptId: transcriptId)
-        let windows = EmbeddingWindowBuilder.build(segments: segments)
-        guard !windows.isEmpty else { return }
+        guard !segments.isEmpty else { return }
 
-        // 已有的 embeddings（重跑時重用）
-        let existing = Dictionary(
-            uniqueKeysWithValues: try await speakers.embeddingRows(transcriptId: transcriptId)
-                .map { ($0.segmentId, $0) })
+        let embeddingSpan = embeddingRange.upperBound - embeddingRange.lowerBound
+        let attributionUpperBound = embeddingRange.lowerBound + embeddingSpan * 0.75
+        let eventBus = bus
+        let jobRepository = jobs
+        let evidenceSegments = segments.map {
+            SpeakerEvidenceSegment(
+                id: $0.id,
+                start: $0.startTime,
+                end: $0.endTime,
+                chunkIndex: $0.chunkIndex,
+                localSpeakerLabel: $0.localSpeakerLabel)
+        }
+        let attribution = try await speakerEngine.attribute(
+            audioURL: wavURL,
+            segments: evidenceSegments,
+            progress: { completed, total in
+                let fraction = Double(completed) / Double(max(total, 1))
+                let overall =
+                    embeddingRange.lowerBound
+                    + (attributionUpperBound - embeddingRange.lowerBound) * fraction
+                Task {
+                    await eventBus.publish(
+                        .progress(
+                            jobId: jobId,
+                            fraction: overall,
+                            detail: String(
+                                localized: "錄音級語者歸屬 \(completed)/\(total)")))
+                    try? await jobRepository.updateProgress(id: jobId, progress: overall)
+                }
+            })
+
+        let assignments = attribution.assignments
+        guard Set(assignments.map(\.segmentId)) == Set(segments.map(\.id)) else {
+            throw MaskError.speakerAnalysisFailed(String(localized: "無法替每段文字建立 recording identity"))
+        }
+        let assignedSpeakerIds = Set(assignments.map(\.speakerId))
+        guard assignedSpeakerIds.allSatisfy({
+            guard let centroid = attribution.speakerCentroids[$0] else { return false }
+            return !centroid.isEmpty && centroid.count == speakerEngine.dimensions
+        }) else {
+            throw MaskError.speakerAnalysisFailed(String(localized: "speaker centroid 不完整"))
+        }
+        let speakerBySegmentId = Dictionary(
+            uniqueKeysWithValues: assignments.map { ($0.segmentId, $0.speakerId) })
+
+        // 人工修正不拿來建立自動 voiceprint 視窗；它們的舊 voiceprint 已是獨立副本。
+        let automaticSegments = segments.filter { $0.clusterAssignedBy == .auto }
+        let windows = EmbeddingWindowBuilder.build(
+            segments: automaticSegments,
+            speakerBySegmentId: speakerBySegmentId)
 
         var records: [SegmentEmbeddingRecord] = []
-        var windowVectors: [(window: EmbeddingWindow, vector: [Float])] = []
-        let embeddingSpan = embeddingRange.upperBound - embeddingRange.lowerBound
+        records.reserveCapacity(windows.count)
 
         for (index, window) in windows.enumerated() {
-            if let cached = existing[window.anchorSegmentId],
-                let vector = EmbeddingCodec.decode(cached.embedding, dims: cached.dims)
-            {
-                windowVectors.append((window, vector))
-                continue
-            }
             let start = window.start
             let end = window.end
             let samples = try await Task.detached(priority: .userInitiated) {
                 try AudioSliceReader.read(url: wavURL, start: start, end: end)
             }.value
             guard samples.count >= 8000 else { continue }  // <0.5s 不抽
-            let vector = try await embedder.embedding(for: samples)
+            let vector = try await speakerEngine.embedding(for: samples)
             records.append(
                 SegmentEmbeddingRecord(
                     segmentId: window.anchorSegmentId,
@@ -458,12 +636,12 @@ public actor JobOrchestrator {
                     dims: vector.count,
                     windowSeconds: window.seconds
                 ))
-            windowVectors.append((window, vector))
 
             if index % 5 == 4 {
                 let fraction =
-                    embeddingRange.lowerBound + embeddingSpan * Double(index + 1)
-                    / Double(windows.count)
+                    attributionUpperBound
+                    + (embeddingRange.upperBound - attributionUpperBound)
+                    * Double(index + 1) / Double(max(windows.count, 1))
                 await bus.publish(
                     .progress(
                         jobId: jobId, fraction: fraction,
@@ -471,119 +649,135 @@ public actor JobOrchestrator {
                 try? await jobs.updateProgress(id: jobId, progress: fraction)
             }
         }
-        try await speakers.storeEmbeddings(records)
-        guard !windowVectors.isEmpty else { return }
+        try await speakers.replaceEmbeddings(transcriptId: transcriptId, with: records)
 
-        // clustering ＋ 比對
+        // recording-level clusters ＋ 持久人物比對
         try await transition(jobId, to: .identifying, progress: identifyRange.lowerBound)
-        // 人工指派的 cluster 保留；重跑的新分群若與其聲紋高度相似（同錄音同語者
-        // 重算的 centroid 幾乎相同）就「併回」而非另開新 cluster——否則每重跑一次
-        // 同一個人就會分裂出一張新 chip
+        let manuallyReferencedClusterIds = Set(
+            segments.compactMap {
+                $0.clusterAssignedBy == .manual ? $0.clusterId : nil
+            })
         let manualClusters = try await speakers.clusters(recordingId: recordingId)
-            .filter { $0.assignmentMethod == .manual }
+            .filter {
+                $0.assignmentMethod == .manual
+                    || manuallyReferencedClusterIds.contains($0.id)
+            }
         try await speakers.deleteNonManualClusters(recordingId: recordingId)
 
-        // 每（chunkIndex, label）組的 raw 講話秒數（決定代表標籤與 totalSeconds，與逐字稿一致）
-        var speechByGroup: [String: Double] = [:]
-        for segment in segments {
-            guard let label = segment.localSpeakerLabel else { continue }
-            speechByGroup["\(segment.chunkIndex)|\(label)", default: 0] +=
-                segment.endTime - segment.startTime
-        }
-
-        var groupMap: [String: SpeakerClusterer.GroupInput] = [:]
-        for (window, vector) in windowVectors {
-            let key = "\(window.chunkIndex)|\(window.label)"
-            var group =
-                groupMap[key]
-                ?? SpeakerClusterer.GroupInput(
-                    chunkIndex: window.chunkIndex, label: window.label, embeddings: [],
-                    speechSeconds: speechByGroup[key] ?? 0)
-            group.embeddings.append((vector, window.seconds))
-            groupMap[key] = group
-        }
-        let clusters = SpeakerClusterer.cluster(Array(groupMap.values))
         let candidates = try await identity.matchCandidates(collectionId: recording.collectionId)
         let thresholds = await identity.thresholds()
 
-        // 新分群分流：能併回人工 cluster 的就併回，其餘才是真正的新 cluster。
-        // 同塊互斥照樣遵守：一個人工 cluster 不吸收同一 chunk 的兩個分群。
-        struct Absorption {
-            let record: SpeakerClusterRecord
-            let centroid: [Float]
-            var absorbed: [SpeakerClusterer.Cluster] = []
-            var chunks: Set<Int> = []
+        struct RefinedSpeaker {
+            var id: String
+            var displayLabel: String
+            var segmentIds: [String]
+            var totalSeconds: Double
+            var centroid: [Float]
         }
-        var absorptions: [Absorption] = manualClusters.compactMap { record in
+
+        let segmentById = Dictionary(uniqueKeysWithValues: segments.map { ($0.id, $0) })
+        var orderedSpeakerIds: [String] = []
+        var seenSpeakerIds = Set<String>()
+        for segment in segments.sorted(by: { $0.idx < $1.idx }) {
+            if let speakerId = speakerBySegmentId[segment.id],
+                seenSpeakerIds.insert(speakerId).inserted
+            {
+                orderedSpeakerIds.append(speakerId)
+            }
+        }
+        let displayLabelBySpeaker = Dictionary(
+            uniqueKeysWithValues: orderedSpeakerIds.enumerated().map {
+                ($0.element, String(format: "S%02d", $0.offset + 1))
+            })
+        let refinedSpeakers: [RefinedSpeaker] = orderedSpeakerIds.compactMap { speakerId in
+            let segmentIds = assignments
+                .filter {
+                    $0.speakerId == speakerId
+                        && segmentById[$0.segmentId]?.clusterAssignedBy == .auto
+                }
+                .map(\.segmentId)
+            guard !segmentIds.isEmpty,
+                let centroid = attribution.speakerCentroids[speakerId],
+                let displayLabel = displayLabelBySpeaker[speakerId]
+            else { return nil }
+            let seconds = segmentIds.reduce(0.0) { partial, segmentId in
+                guard let segment = segmentById[segmentId] else { return partial }
+                return partial + max(0, segment.endTime - segment.startTime)
+            }
+            return RefinedSpeaker(
+                id: speakerId,
+                displayLabel: displayLabel,
+                segmentIds: segmentIds,
+                totalSeconds: seconds,
+                centroid: centroid)
+        }
+
+        let manualCentroids: [(record: SpeakerClusterRecord, vector: [Float])] =
+            manualClusters.compactMap { record in
             guard let data = record.centroid,
                 let vector = EmbeddingCodec.decode(data, dims: record.dims ?? 256)
             else { return nil }
-            return Absorption(record: record, centroid: vector)
+            return (record, vector)
         }
-        var newClusters: [SpeakerClusterer.Cluster] = []
-        for cluster in clusters {
-            let clusterChunks = Set(cluster.members.map(\.chunkIndex))
-            let best =
-                absorptions.indices
-                .filter { absorptions[$0].chunks.isDisjoint(with: clusterChunks) }
-                .map { ($0, VectorMath.cosine(cluster.centroid, absorptions[$0].centroid)) }
-                .filter { $0.1 >= Self.manualAbsorbThreshold }
-                .max { $0.1 < $1.1 }
-            if let (index, _) = best {
-                absorptions[index].absorbed.append(cluster)
-                absorptions[index].chunks.formUnion(clusterChunks)
-            } else {
-                newClusters.append(cluster)
+
+        // 一對一 greedy matching：高相似 speaker 併回人工 cluster，避免重跑後 chip 分裂。
+        let absorptionCandidates = refinedSpeakers.flatMap { speaker in
+            manualCentroids.map { manual in
+                (
+                    speakerId: speaker.id,
+                    manualId: manual.record.id,
+                    score: VectorMath.cosine(speaker.centroid, manual.vector)
+                )
             }
+        }.filter { $0.score >= Self.manualAbsorbThreshold }
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                if $0.speakerId != $1.speakerId { return $0.speakerId < $1.speakerId }
+                return $0.manualId < $1.manualId
+            }
+        var manualIdBySpeakerId: [String: String] = [:]
+        var usedManualIds = Set<String>()
+        for candidate in absorptionCandidates
+        where manualIdBySpeakerId[candidate.speakerId] == nil
+            && !usedManualIds.contains(candidate.manualId)
+        {
+            manualIdBySpeakerId[candidate.speakerId] = candidate.manualId
+            usedManualIds.insert(candidate.manualId)
         }
 
-        var usedLabels: [String: Int] = [:]  // 代表標籤去重（多塊跨塊同名時加序號）
-        func dedupedLabel(_ base: String) -> String {
-            let count = (usedLabels[base] ?? 0) + 1
-            usedLabels[base] = count
-            return count == 1 ? base : "\(base)·\(count)"
-        }
-
-        // 併回：segments 指回人工 cluster、刷新統計與標籤（personId／manual 不動）
-        for absorption in absorptions where !absorption.absorbed.isEmpty {
-            for cluster in absorption.absorbed {
-                for member in cluster.members {
-                    try await speakers.assignGroup(
-                        transcriptId: transcriptId,
-                        chunkIndex: member.chunkIndex,
-                        label: member.label,
-                        clusterId: absorption.record.id)
+        for speaker in refinedSpeakers {
+            if let manualId = manualIdBySpeakerId[speaker.id] {
+                try await speakers.assignSegmentsAuto(
+                    segmentIds: speaker.segmentIds,
+                    clusterId: manualId)
+                let manualSeconds = segments.reduce(0.0) { partial, segment in
+                    guard segment.clusterAssignedBy == .manual, segment.clusterId == manualId else {
+                        return partial
+                    }
+                    return partial + max(0, segment.endTime - segment.startTime)
                 }
+                try await speakers.updateClusterStats(
+                    clusterId: manualId,
+                    displayLabel: speaker.displayLabel,
+                    totalSeconds: speaker.totalSeconds + manualSeconds,
+                    centroid: EmbeddingCodec.encode(speaker.centroid),
+                    dims: speaker.centroid.count)
+                continue
             }
-            let main = absorption.absorbed.max { $0.totalSeconds < $1.totalSeconds }!
-            let centroid = VectorMath.weightedMean(
-                absorption.absorbed.map { ($0.centroid, max($0.totalSeconds, 0.1)) })
-            try await speakers.updateClusterStats(
-                clusterId: absorption.record.id,
-                displayLabel: dedupedLabel(main.representativeLabel),
-                totalSeconds: absorption.absorbed.reduce(0) { $0 + $1.totalSeconds },
-                centroid: EmbeddingCodec.encode(centroid),
-                dims: centroid.count)
-        }
 
-        for cluster in newClusters {
             let record = SpeakerClusterRecord(
                 recordingId: recordingId,
-                displayLabel: dedupedLabel(cluster.representativeLabel),
-                centroid: EmbeddingCodec.encode(cluster.centroid),
-                dims: cluster.centroid.count,
-                totalSeconds: cluster.totalSeconds
+                displayLabel: speaker.displayLabel,
+                centroid: EmbeddingCodec.encode(speaker.centroid),
+                dims: speaker.centroid.count,
+                totalSeconds: speaker.totalSeconds
             )
             try await speakers.insert(record)
-            for member in cluster.members {
-                try await speakers.assignGroup(
-                    transcriptId: transcriptId,
-                    chunkIndex: member.chunkIndex,
-                    label: member.label,
-                    clusterId: record.id)
-            }
+            try await speakers.assignSegmentsAuto(
+                segmentIds: speaker.segmentIds,
+                clusterId: record.id)
             switch PersonMatcher.match(
-                centroid: cluster.centroid, candidates: candidates, thresholds: thresholds)
+                centroid: speaker.centroid, candidates: candidates, thresholds: thresholds)
             {
             case .auto(let personId, let score):
                 try await speakers.updateAssignment(
@@ -596,10 +790,11 @@ public actor JobOrchestrator {
                 break
             }
         }
+        let finalClusters = try await speakers.clusters(recordingId: recordingId)
         await bus.publish(
             .progress(
                 jobId: jobId, fraction: identifyRange.upperBound,
-                detail: String(localized: "辨識出 \(clusters.count) 位語者")))
+                detail: String(localized: "高精度辨識出 \(finalClusters.count) 位語者")))
     }
 
     private func runSummarize(_ job: SummarizeJob) async {

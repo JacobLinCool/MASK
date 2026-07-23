@@ -27,8 +27,20 @@ public struct SpeakerRepository: Sendable {
         try await db.writer.write { try cluster.insert($0) }
     }
 
-    /// 重跑辨識前清掉「非人工指派」的 clusters（人工修正永遠贏）。
-    /// 被刪 cluster 的 segments.clusterId 由 FK SET NULL 歸零。
+    /// 重新轉錄時的下游重置：刪除該錄音「全部」clusters——含人工指派。
+    /// 人工指派掛在舊逐字稿的 segments 上，上游重跑後已無意義；
+    /// 人物與 voiceprints 保留，新 cluster 會自動再比對回來。
+    public func deleteAllClusters(recordingId: String) async throws {
+        try await db.writer.write {
+            try $0.execute(
+                sql: "DELETE FROM speaker_clusters WHERE recordingId = ?",
+                arguments: [recordingId])
+        }
+    }
+
+    /// 重跑辨識前清掉沒有任何人工知識的 clusters。
+    /// 人物人工指派或至少一段人工搬入的 cluster 都保留；其餘 segments.clusterId
+    /// 由 FK SET NULL 歸零。
     public func deleteNonManualClusters(recordingId: String) async throws {
         try await db.writer.write {
             try $0.execute(
@@ -36,23 +48,28 @@ public struct SpeakerRepository: Sendable {
                     DELETE FROM speaker_clusters
                     WHERE recordingId = ?
                       AND (assignmentMethod IS NULL OR assignmentMethod != 'manual')
+                      AND id NOT IN (
+                        SELECT clusterId FROM segments
+                        WHERE clusterAssignedBy = 'manual' AND clusterId IS NOT NULL
+                      )
                     """,
                 arguments: [recordingId])
         }
     }
 
-    /// 把（chunkIndex, localLabel）整組 segments 指到 cluster（只動 auto 的）。
-    public func assignGroup(
-        transcriptId: String, chunkIndex: Int, label: String, clusterId: String
-    ) async throws {
-        try await db.writer.write {
-            try $0.execute(
-                sql: """
-                    UPDATE segments SET clusterId = ?
-                    WHERE transcriptId = ? AND chunkIndex = ? AND localSpeakerLabel = ?
-                      AND clusterAssignedBy = 'auto'
-                    """,
-                arguments: [clusterId, transcriptId, chunkIndex, label])
+    /// 高精度 diarization 以 segment 為單位指派 recording-level cluster。
+    /// 人工搬過的 segment 永遠不會被自動結果覆寫。
+    public func assignSegmentsAuto(segmentIds: [String], clusterId: String) async throws {
+        guard !segmentIds.isEmpty else { return }
+        try await db.writer.write { database in
+            for segmentId in segmentIds {
+                try database.execute(
+                    sql: """
+                        UPDATE segments SET clusterId = ?
+                        WHERE id = ? AND clusterAssignedBy = 'auto'
+                        """,
+                    arguments: [clusterId, segmentId])
+            }
         }
     }
 
@@ -100,10 +117,20 @@ public struct SpeakerRepository: Sendable {
 
     // MARK: - Embeddings
 
-    public func storeEmbeddings(_ records: [SegmentEmbeddingRecord]) async throws {
+    /// 原子替換這份 transcript 的 voiceprint 視窗。重跑時不保留已失效的舊分窗。
+    public func replaceEmbeddings(
+        transcriptId: String,
+        with records: [SegmentEmbeddingRecord]
+    ) async throws {
         try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    DELETE FROM segment_embeddings
+                    WHERE segmentId IN (SELECT id FROM segments WHERE transcriptId = ?)
+                    """,
+                arguments: [transcriptId])
             for record in records {
-                try record.save(database)
+                try record.insert(database)
             }
         }
     }
@@ -118,22 +145,6 @@ public struct SpeakerRepository: Sendable {
         public var localSpeakerLabel: String?
         public var clusterId: String?
         public var startTime: Double
-    }
-
-    public func embeddingRows(transcriptId: String) async throws -> [EmbeddingRow] {
-        try await db.reader.read { database in
-            try EmbeddingRow.fetchAll(
-                database,
-                sql: """
-                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds,
-                           s.chunkIndex, s.localSpeakerLabel, s.clusterId, s.startTime
-                    FROM segment_embeddings e
-                    JOIN segments s ON s.id = e.segmentId
-                    WHERE s.transcriptId = ?
-                    ORDER BY s.idx
-                    """,
-                arguments: [transcriptId])
-        }
     }
 
     /// 人物名下（cluster 已指派）的全部視窗 embeddings（聲紋空間視覺化用）。

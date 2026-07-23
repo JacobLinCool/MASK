@@ -25,7 +25,7 @@ public struct MaskServices: Sendable {
     public init(
         database: AppDatabase,
         engine: any TranscriptionEngine,
-        embedder: (any SpeakerEmbeddingEngine)? = nil,
+        speakerEngine: (any SpeakerAttributionEngine)? = nil,
         summaryEngine: any SummaryEngine = FoundationModelSummaryEngine(),
         dataDirectory: URL
     ) {
@@ -48,7 +48,7 @@ public struct MaskServices: Sendable {
         self.orchestrator = JobOrchestrator(
             database: database,
             engine: engine,
-            embedder: embedder,
+            speakerEngine: speakerEngine,
             summaryEngine: summaryEngine,
             dataDirectory: dataDirectory,
             bus: bus

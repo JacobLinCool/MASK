@@ -104,6 +104,12 @@ extension MaskHTTPServer {
             struct JobIdDTO: Codable { var jobId: String }
             return Self.json(JobIdDTO(jobId: jobId), status: .accepted)
         }
+        await add(server, "POST /v1/recordings/:id/retranscribe") { [services] request in
+            let id = try Self.param(request, "id")
+            let jobId = try await services.orchestrator.enqueueRetranscribe(recordingId: id)
+            struct JobIdDTO: Codable { var jobId: String }
+            return Self.json(JobIdDTO(jobId: jobId), status: .accepted)
+        }
 
         // 人物
         await add(server, "GET /v1/persons") { [services] request in

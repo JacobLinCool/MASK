@@ -24,8 +24,9 @@ public enum ModelCatalog {
                 downloaded: size > 1, sizeMB: size)
         }
 
-        let fluidURL = DiarizerModels.defaultModelsDirectory()
-        let fluidSize = directorySizeMB(fluidURL)
+        let fluidEmbeddingSize = directorySizeMB(DiarizerModels.defaultModelsDirectory())
+        let fluidOfflineSize = directorySizeMB(OfflineDiarizerModels.defaultModelsDirectory())
+        let fluidSize = fluidEmbeddingSize + fluidOfflineSize
 
         // mlx-swift-lm 下載到標準 HF hub 佈局（models--org--repo）
         let bonsaiURL = FileManager.default.homeDirectoryForCurrentUser
@@ -47,9 +48,11 @@ public enum ModelCatalog {
                 detail: String(localized: "語意斷句（即時模式）"),
                 folder: "mlx-community_smart-turn-v3"),
             ModelInfo(
-                id: "fluid", name: String(localized: "WeSpeaker 聲紋（FluidAudio）"),
-                detail: String(localized: "人物識別 embedding（CoreML，CC-BY-4.0）"),
-                downloaded: fluidSize > 1, sizeMB: fluidSize),
+                id: "fluid", name: String(localized: "高精度語者分析（FluidAudio）"),
+                detail: String(
+                    localized: "Community-1＋WeSpeaker＋PLDA/VBx（CoreML）"),
+                downloaded: fluidEmbeddingSize > 1 && fluidOfflineSize > 1,
+                sizeMB: fluidSize),
             ModelInfo(
                 id: "bonsai", name: "Ternary-Bonsai-27B",
                 detail: String(localized: "摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）"),

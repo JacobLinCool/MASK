@@ -35,6 +35,9 @@ playground.xcworkspace
 Apps/Mask/Mask.xcodeproj/
 DerivedData/
 
+# Reproducible benchmark inputs downloaded from public corpora (checksums are versioned)
+experiments/**/runs/raw/artifacts/audio/
+
 .DS_Store
 
 # CocoaPods

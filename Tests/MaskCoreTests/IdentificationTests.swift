@@ -47,109 +47,172 @@ struct VectorMathTests {
     }
 }
 
-@Suite("SpeakerClusterer")
-struct SpeakerClustererTests {
+@Suite("RecordingSpeakerAttribution")
+struct RecordingSpeakerAttributionTests {
+    private let a = synthVector(base: 0, jitter: 0.02, seed: 1)
+    private let b = synthVector(base: 1, jitter: 0.02, seed: 2)
 
-    @Test("單塊：一 label 一 cluster，標籤與 raw 秒數繼承自 MOSS")
-    func singleChunk() {
-        let groups = [
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S01",
-                embeddings: (0..<5).map { (synthVector(base: 0, jitter: 0.1, seed: $0), 5.0) },
-                speechSeconds: 42.0),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S02",
-                embeddings: (0..<5).map { (synthVector(base: 1, jitter: 0.1, seed: $0), 5.0) },
-                speechSeconds: 17.0),
-        ]
-        let clusters = SpeakerClusterer.cluster(groups)
-        #expect(clusters.count == 2)
-        #expect(clusters.allSatisfy { $0.members.count == 1 })
-        // 代表標籤沿用 MOSS，不重新編號
-        #expect(Set(clusters.map(\.representativeLabel)) == ["S01", "S02"])
-        // totalSeconds 為 raw 講話秒數（不是視窗秒數 5×5=25）
-        let s01 = clusters.first { $0.representativeLabel == "S01" }
-        #expect(s01?.totalSeconds == 42.0)
+    private func observation(
+        _ id: String,
+        _ start: Double,
+        _ label: String,
+        chunk: Int,
+        vector: [Float],
+        fluid: String
+    ) -> SpeakerSegmentObservation {
+        SpeakerSegmentObservation(
+            segment: SpeakerEvidenceSegment(
+                id: id, start: start, end: start + 3,
+                chunkIndex: chunk, localSpeakerLabel: label),
+            embedding: vector,
+            fluidSpeakerId: fluid)
     }
 
-    @Test("多塊標籤對調：KMeans 修復成 2 個跨塊 cluster")
-    func crossChunkSwap() {
-        // chunk0: S01=講者A, S02=講者B；chunk1: S01=講者B, S02=講者A（標籤對調）
-        let groups = [
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S01",
-                embeddings: (0..<6).map { (synthVector(base: 0, jitter: 0.15, seed: $0), 4.0) }),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S02",
-                embeddings: (0..<6).map { (synthVector(base: 1, jitter: 0.15, seed: 10 + $0), 4.0) }),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 1, label: "S01",
-                embeddings: (0..<6).map { (synthVector(base: 1, jitter: 0.15, seed: 20 + $0), 4.0) }),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 1, label: "S02",
-                embeddings: (0..<6).map { (synthVector(base: 0, jitter: 0.15, seed: 30 + $0), 4.0) }),
+    @Test("MOSS rank 取獨立 chunk counts 的下中位數")
+    func mossRankUsesLowerMedian() throws {
+        let segments = [
+            SpeakerEvidenceSegment(id: "a", start: 0, end: 1, chunkIndex: 0, localSpeakerLabel: "S1"),
+            SpeakerEvidenceSegment(id: "b", start: 1, end: 2, chunkIndex: 0, localSpeakerLabel: "S2"),
+            SpeakerEvidenceSegment(id: "c", start: 2, end: 3, chunkIndex: 1, localSpeakerLabel: "S1"),
+            SpeakerEvidenceSegment(id: "d", start: 3, end: 4, chunkIndex: 1, localSpeakerLabel: "S2"),
+            SpeakerEvidenceSegment(id: "e", start: 4, end: 5, chunkIndex: 1, localSpeakerLabel: "S3"),
         ]
-        let clusters = SpeakerClusterer.cluster(groups)
-        #expect(clusters.count == 2)
-
-        // 講者A cluster 應包含 (0,S01) 與 (1,S02)
-        func clusterContaining(_ chunk: Int, _ label: String) -> Int? {
-            clusters.firstIndex {
-                $0.members.contains { $0.chunkIndex == chunk && $0.label == label }
-            }
-        }
-        #expect(clusterContaining(0, "S01") == clusterContaining(1, "S02"))
-        #expect(clusterContaining(0, "S02") == clusterContaining(1, "S01"))
-        #expect(clusterContaining(0, "S01") != clusterContaining(0, "S02"))
+        #expect(try MossSpeakerRankEstimator.infer(segments: segments) == 2)
     }
 
-    @Test("三人多塊也能分開")
-    func threeSpeakers() {
-        var groups: [SpeakerClusterer.GroupInput] = []
-        for chunk in 0..<2 {
-            for (label, base) in [("S01", chunk == 0 ? 0 : 2), ("S02", 1), ("S03", chunk == 0 ? 2 : 0)] {
-                groups.append(
-                    SpeakerClusterer.GroupInput(
-                        chunkIndex: chunk, label: label,
-                        embeddings: (0..<5).map {
-                            (synthVector(base: base, jitter: 0.12, seed: chunk * 100 + base * 10 + $0), 3.0)
-                        }))
-            }
-        }
-        let clusters = SpeakerClusterer.cluster(groups)
-        #expect(clusters.count == 3)
+    @Test("Fluid under-cluster 可拆開，跨 MOSS chunk label permutation 可對齊")
+    func splitsMergedFluidAndAlignsChunks() throws {
+        let observations = [
+            observation("a0", 0, "S01", chunk: 0, vector: a, fluid: "merged"),
+            observation("b0", 3, "S02", chunk: 0, vector: b, fluid: "merged"),
+            observation("a1", 6, "S02", chunk: 1, vector: a, fluid: "merged"),
+            observation("b1", 9, "S01", chunk: 1, vector: b, fluid: "merged"),
+        ]
+        let result = try RecordingSpeakerAttribution.solve(
+            observations: observations,
+            fluidSpeakerCentroids: ["merged": VectorMath.weightedMean([(a, 1), (b, 1)])],
+            dimensions: 8)
+        let map = Dictionary(uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["a0"] == map["a1"])
+        #expect(map["b0"] == map["b1"])
+        #expect(map["a0"] != map["b0"])
+        #expect(result.diagnostics.selectedSpeakerCount == 2)
     }
 
-    @Test("同塊互斥：同一 chunk 的兩個標籤即使聲音相近也不合併")
-    func sameChunkCannotLink() {
-        // chunk0 的 S01、S02 聲紋幾乎一樣（KMeans 會想合併），但 MOSS 說是兩人 → 必須分開
-        let groups = [
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S01",
-                embeddings: (0..<6).map { (synthVector(base: 0, jitter: 0.05, seed: $0), 5.0) },
-                speechSeconds: 30),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 0, label: "S02",
-                embeddings: (0..<6).map { (synthVector(base: 0, jitter: 0.05, seed: 10 + $0), 5.0) },
-                speechSeconds: 20),
-            SpeakerClusterer.GroupInput(
-                chunkIndex: 1, label: "S01",
-                embeddings: (0..<6).map { (synthVector(base: 1, jitter: 0.05, seed: 20 + $0), 5.0) },
-                speechSeconds: 25),
+    @Test("Fluid over-cluster 可 many-to-one 合併")
+    func mergesSplitFluidClusters() throws {
+        let observations = [
+            observation("a0", 0, "S01", chunk: 0, vector: a, fluid: "a-left"),
+            observation("b0", 3, "S02", chunk: 0, vector: b, fluid: "b"),
+            observation("a1", 6, "S01", chunk: 1, vector: a, fluid: "a-right"),
+            observation("b1", 9, "S02", chunk: 1, vector: b, fluid: "b"),
         ]
-        let clusters = SpeakerClusterer.cluster(groups)
+        let result = try RecordingSpeakerAttribution.solve(
+            observations: observations,
+            fluidSpeakerCentroids: ["a-left": a, "a-right": a, "b": b],
+            dimensions: 8)
+        let map = Dictionary(uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["a0"] == map["a1"])
+        #expect(map["a0"] != map["b0"])
+        #expect(result.diagnostics.selectedSpeakerCount == 2)
+    }
 
-        // 任何 cluster 都不得含同一 chunk 的兩個標籤
-        for cluster in clusters {
-            let chunks = cluster.members.map(\.chunkIndex)
-            #expect(chunks.count == Set(chunks).count)
+    @Test("單一 MOSS chunk label 漂移不會把 global speaker rank 從 2 膨脹成 3")
+    func robustRankAcrossIndependentViews() throws {
+        let observations = [
+            observation("a0", 0, "S01", chunk: 0, vector: a, fluid: "A"),
+            observation("b0", 3, "S02", chunk: 0, vector: b, fluid: "B"),
+            observation("a1", 6, "S01", chunk: 1, vector: a, fluid: "A"),
+            observation("a2", 9, "S03", chunk: 1, vector: a, fluid: "A"),
+            observation("b1", 12, "S02", chunk: 1, vector: b, fluid: "B"),
+        ]
+        let result = try RecordingSpeakerAttribution.solve(
+            observations: observations,
+            fluidSpeakerCentroids: ["A": a, "B": b],
+            dimensions: 8)
+        let map = Dictionary(uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["a1"] == map["a2"])
+        #expect(map["a0"] == map["a1"])
+        #expect(map["a0"] != map["b0"])
+        #expect(result.diagnostics.selectedSpeakerCount == 2)
+    }
+
+    @Test("segment acoustic 與 Fluid 共同修正 MOSS tracklet 內污染")
+    func repairsContaminatedLocalTracklet() throws {
+        let observations = [
+            observation("a0", 0, "S01", chunk: 0, vector: a, fluid: "A"),
+            observation("a1", 3, "S01", chunk: 0, vector: a, fluid: "A"),
+            observation("wrong", 6, "S01", chunk: 0, vector: b, fluid: "B"),
+            observation("b0", 9, "S02", chunk: 0, vector: b, fluid: "B"),
+        ]
+        let result = try RecordingSpeakerAttribution.solve(
+            observations: observations,
+            fluidSpeakerCentroids: ["A": a, "B": b],
+            dimensions: 8)
+        let map = Dictionary(uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["wrong"] == map["b0"])
+        #expect(map["wrong"] != map["a0"])
+    }
+
+    @Test("單一 acoustic disagreement 不得破壞 tracklet continuity")
+    func acousticOutlierDoesNotBreakTrackletContinuity() throws {
+        let observations = [
+            observation("a0", 0, "S01", chunk: 0, vector: a, fluid: "A"),
+            observation("a1", 3, "S01", chunk: 0, vector: a, fluid: "A"),
+            observation("b0", 6, "S02", chunk: 0, vector: b, fluid: "B"),
+            observation("b1", 9, "S02", chunk: 0, vector: b, fluid: "B"),
+            observation("wrong-local-and-fluid", 12, "S01", chunk: 0, vector: b, fluid: "A"),
+        ]
+        let result = try RecordingSpeakerAttribution.solve(
+            observations: observations,
+            fluidSpeakerCentroids: ["A": a, "B": b],
+            dimensions: 8)
+        let map = Dictionary(uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["wrong-local-and-fluid"] == map["a0"])
+        #expect(map["wrong-local-and-fluid"] != map["b0"])
+    }
+
+    @Test("高容量 representation 用最長一半 anchors 並以三路多數修正污染")
+    func highCapacityRepresentationRefinesContamination() throws {
+        let observations = [
+            SpeakerRepresentationObservation(
+                segmentId: "a-long-1", start: 0, end: 10, embedding: a,
+                localSpeakerId: "A", timelineSpeakerId: "A"),
+            SpeakerRepresentationObservation(
+                segmentId: "a-long-2", start: 10, end: 19, embedding: a,
+                localSpeakerId: "A", timelineSpeakerId: "A"),
+            SpeakerRepresentationObservation(
+                segmentId: "a-short-contaminated", start: 19, end: 20, embedding: b,
+                localSpeakerId: "A", timelineSpeakerId: "B"),
+            SpeakerRepresentationObservation(
+                segmentId: "b-long-1", start: 20, end: 30, embedding: b,
+                localSpeakerId: "B", timelineSpeakerId: "B"),
+            SpeakerRepresentationObservation(
+                segmentId: "b-long-2", start: 30, end: 39, embedding: b,
+                localSpeakerId: "B", timelineSpeakerId: "B"),
+        ]
+        let result = try RecordingSpeakerRepresentationRefinement.solve(
+            observations: observations, identityIds: ["A", "B"], dimensions: 8)
+        let map = Dictionary(
+            uniqueKeysWithValues: result.assignments.map { ($0.segmentId, $0.speakerId) })
+        #expect(map["a-long-1"] == "A")
+        #expect(map["b-long-1"] == "B")
+        #expect(map["a-short-contaminated"] == "B")
+        #expect(result.speakerCentroids["A"].map { VectorMath.cosine($0, a) > 0.99 } == true)
+        #expect(result.evidence.count == observations.count)
+    }
+
+    @Test("每個 identity 都必須有獨立 local anchor")
+    func highCapacityRepresentationRejectsMissingAnchor() {
+        let observations = [
+            SpeakerRepresentationObservation(
+                segmentId: "only-a", start: 0, end: 2, embedding: a,
+                localSpeakerId: "A", timelineSpeakerId: "A")
+        ]
+        #expect(throws: MaskError.self) {
+            try RecordingSpeakerRepresentationRefinement.solve(
+                observations: observations, identityIds: ["A", "B"], dimensions: 8)
         }
-        func clusterContaining(_ chunk: Int, _ label: String) -> Int? {
-            clusters.firstIndex {
-                $0.members.contains { $0.chunkIndex == chunk && $0.label == label }
-            }
-        }
-        #expect(clusterContaining(0, "S01") != clusterContaining(0, "S02"))
     }
 }
 
@@ -271,6 +334,13 @@ struct EmbeddingWindowBuilderTests {
             chunkIndex: chunk, localSpeakerLabel: label)
     }
 
+    private func speakerMap(_ segments: [SegmentRecord]) -> [String: String] {
+        Dictionary(
+            uniqueKeysWithValues: segments.compactMap { segment in
+                segment.localSpeakerLabel.map { (segment.id, $0) }
+            })
+    }
+
     @Test("連續同語者合併到 ≥3 秒")
     func mergesConsecutive() {
         let segments = [
@@ -279,7 +349,8 @@ struct EmbeddingWindowBuilderTests {
             segment(2, 3.5, 5.0, "S01"),  // 新窗（run 尾端 1.5s，≥1s 保留）
             segment(3, 5.0, 9.0, "S02"),
         ]
-        let windows = EmbeddingWindowBuilder.build(segments: segments)
+        let windows = EmbeddingWindowBuilder.build(
+            segments: segments, speakerBySegmentId: speakerMap(segments))
         #expect(windows.count == 3)
         #expect(windows[0].segmentIds == ["seg0", "seg1"])
         #expect(abs(windows[0].seconds - 3.5) < 1e-9)
@@ -294,7 +365,8 @@ struct EmbeddingWindowBuilderTests {
             segment(0, 0, 25, "S01"),  // 單段 25s → 截 10s
             segment(1, 25, 25.4, "S02"),  // 0.4s → 丟
         ]
-        let windows = EmbeddingWindowBuilder.build(segments: segments)
+        let windows = EmbeddingWindowBuilder.build(
+            segments: segments, speakerBySegmentId: speakerMap(segments))
         #expect(windows.count == 1)
         #expect(abs(windows[0].seconds - 10.0) < 1e-9)
     }
@@ -321,15 +393,81 @@ private struct TwoSpeakerMockEngine: TranscriptionEngine {
     }
 }
 
-/// 用樣本平均振幅決定身分：大聲＝講者甲、小聲＝講者乙（確定性、與音檔內容綁定）。
-private struct AmplitudeMockEmbedder: SpeakerEmbeddingEngine {
+/// 模擬長音訊切塊：兩塊、且 chunk1 的標籤與 chunk0 對調
+/// （chunk0 的 S01=大聲者；chunk1 的 S01=小聲者）——照塊內編號直連就會把兩人混在一起。
+private struct SwappedChunkMockEngine: TranscriptionEngine {
+    func transcribe(
+        audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+    ) -> AsyncThrowingStream<EngineEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let segments = [
+                MossSegment(start: 0, end: 4, speakerLabel: "S01", text: "甲之一", chunkIndex: 0),
+                MossSegment(start: 4, end: 8, speakerLabel: "S02", text: "乙之一", chunkIndex: 0),
+                MossSegment(start: 8, end: 12, speakerLabel: "S02", text: "甲之二", chunkIndex: 1),
+                MossSegment(start: 12, end: 16, speakerLabel: "S01", text: "乙之二", chunkIndex: 1),
+            ]
+            continuation.yield(
+                .finished(TranscriptionResult(segments: segments, fullText: "")))
+            continuation.finish()
+        }
+    }
+}
+
+/// 完整 mock speaker engine：timeline 可修正 MOSS labels，embedding 仍與音訊內容綁定。
+private struct TwoSpeakerMockAnalysisEngine: SpeakerAttributionEngine {
     let dimensions = 8
+
+    func attribute(
+        audioURL: URL,
+        segments: [SpeakerEvidenceSegment],
+        progress: @escaping @Sendable (Int, Int) -> Void
+    ) async throws -> SpeakerAttributionResult {
+        progress(1, 1)
+        return SpeakerAttributionResult(
+            assignments: segments.map {
+                SpeakerAttribution(
+                    segmentId: $0.id,
+                    speakerId: ($0.start < 4 || ($0.start >= 8 && $0.start < 12)) ? "A" : "B",
+                    confidence: 1)
+            },
+            speakerCentroids: [
+                "A": synthVector(base: 0, jitter: 0, seed: 0),
+                "B": synthVector(base: 1, jitter: 0, seed: 0),
+            ],
+            diagnostics: SpeakerAttributionDiagnostics(
+                localTrackletCount: 4,
+                mossSpeakerCountByChunk: [0: 2, 1: 2],
+                fluidEvidenceSpeakerCount: 2,
+                selectedSpeakerCount: 2,
+                acousticObservationCount: segments.count))
+    }
 
     func embedding(for samples: [Float]) async throws -> [Float] {
         let meanAmplitude = samples.map { abs($0) }.reduce(0, +) / Float(max(samples.count, 1))
         let loud = meanAmplitude > 0.3
         return synthVector(base: loud ? 0 : 1, jitter: 0.05, seed: samples.count)
     }
+}
+
+private actor CountingSpeakerAnalysisEngine: SpeakerAttributionEngine {
+    nonisolated let dimensions = 8
+    private var embeddingCalls = 0
+
+    func attribute(
+        audioURL: URL,
+        segments: [SpeakerEvidenceSegment],
+        progress: @escaping @Sendable (Int, Int) -> Void
+    ) async throws -> SpeakerAttributionResult {
+        try await TwoSpeakerMockAnalysisEngine().attribute(
+            audioURL: audioURL, segments: segments, progress: progress)
+    }
+
+    func embedding(for samples: [Float]) async throws -> [Float] {
+        embeddingCalls += 1
+        return try await TwoSpeakerMockAnalysisEngine().embedding(for: samples)
+    }
+
+    func embeddingCallCount() -> Int { embeddingCalls }
 }
 
 /// 產生 16 秒 wav：S01 區間大振幅、S02 區間小振幅。
@@ -355,14 +493,17 @@ private func makeTwoSpeakerWav(at url: URL) throws {
 @Suite("人物識別 pipeline 整合", .serialized)
 struct IdentifyPipelineTests {
 
-    private func makeEnvironment() throws -> (services: MaskServices, temp: URL) {
+    private func makeEnvironment(
+        engine: any TranscriptionEngine = TwoSpeakerMockEngine(),
+        speakerEngine: (any SpeakerAttributionEngine)? = nil
+    ) throws -> (services: MaskServices, temp: URL) {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("mask-id-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: TwoSpeakerMockEngine(),
-            embedder: AmplitudeMockEmbedder(),
+            engine: engine,
+            speakerEngine: speakerEngine ?? TwoSpeakerMockAnalysisEngine(),
             dataDirectory: temp)
         return (services, temp)
     }
@@ -429,6 +570,134 @@ struct IdentifyPipelineTests {
         #expect(clustersB.filter { $0.personId == nil }.count == 1)
     }
 
+    @Test("完整 diarizer 修正跨塊 label 對調並直接產生兩位 recording-level speakers")
+    func chunkedFileUsesRecordingLevelSpeakers() async throws {
+        let (services, temp) = try makeEnvironment(engine: SwappedChunkMockEngine())
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("long-meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, transcriptId) = try await transcribeAndWait(services, wav)
+
+        // MOSS 有 2 塊 × 2 個 local labels，但完整 timeline 應直接得到兩位真人。
+        var clusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(clusters.count == 2)
+        #expect(Set(clusters.map(\.displayLabel)) == ["S01", "S02"])
+        #expect(clusters.allSatisfy { $0.personId == nil })
+
+        let segments = try await services.transcripts.segments(transcriptId: transcriptId)
+        func clusterId(_ chunk: Int, _ label: String) -> String? {
+            segments.first { $0.chunkIndex == chunk && $0.localSpeakerLabel == label }?
+                .clusterId
+        }
+
+        #expect(clusterId(0, "S01") == clusterId(1, "S02"))
+        #expect(clusterId(0, "S02") == clusterId(1, "S01"))
+        #expect(clusterId(0, "S01") != clusterId(0, "S02"))
+
+        // 指派大聲者為老王；跨塊已是同一 recording-level cluster。
+        let loudA = try #require(clusterId(0, "S01"))
+        let personId = try await services.identity.assign(
+            clusterId: loudA, personId: nil, newPersonName: "老王")
+
+        clusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(clusters.first { $0.id == loudA }?.assignmentMethod == .manual)
+        #expect(clusters.first { $0.id == loudA }?.personId == personId)
+        let quietId = try #require(clusterId(0, "S02"))
+        #expect(clusters.first { $0.id == quietId }?.personId == nil)
+
+        // 重跑辨識：人工指派保留、兩位不分裂。
+        let stream = await services.events.subscribe()
+        let jobId = try await services.orchestrator.enqueueIdentify(recordingId: recordingId)
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed = event { break }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break
+            }
+        }
+        let after = try await services.speakers.clusters(recordingId: recordingId)
+        let segmentsAfter = try await services.transcripts.segments(transcriptId: transcriptId)
+        func personOf(_ chunk: Int, _ label: String) -> String? {
+            let id = segmentsAfter.first {
+                $0.chunkIndex == chunk && $0.localSpeakerLabel == label
+            }?.clusterId
+            return id.flatMap { cid in after.first { $0.id == cid }?.personId }
+        }
+        #expect(personOf(0, "S01") == personId)
+        #expect(personOf(1, "S02") == personId)
+        #expect(personOf(0, "S02") == nil)
+        #expect(personOf(1, "S01") == nil)
+        #expect(after.count == 2)
+    }
+
+    @Test("重新轉錄：下游全部重置，人物與聲紋保留並自動再比對")
+    func retranscribeResetsDownstream() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, oldTranscriptId) = try await transcribeAndWait(services, wav)
+
+        // 人工指派＋人工編修——重新轉錄後都應被重置
+        let oldClusters = try await services.speakers.clusters(recordingId: recordingId)
+        let personId = try await services.identity.assign(
+            clusterId: oldClusters[0].id, personId: nil, newPersonName: "老李")
+        let personBefore = try await services.persons.fetch(id: personId)
+        let oldSegments = try await services.transcripts.segments(
+            transcriptId: oldTranscriptId)
+        try await services.transcripts.updateSegmentText(
+            id: oldSegments[0].id, textEdited: "人工改過")
+
+        let stream = await services.events.subscribe()
+        let jobId = try await services.orchestrator.enqueueRetranscribe(
+            recordingId: recordingId)
+        var newTranscriptId: String?
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed(_, _, let tid) = event {
+                newTranscriptId = tid
+                break
+            }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break
+            }
+        }
+        let freshTranscriptId = try #require(newTranscriptId)
+        #expect(freshTranscriptId != oldTranscriptId)
+
+        // 舊 transcript（連同 segments、embeddings、人工編修）已清除，僅剩新的一份
+        let allTranscripts = try await services.transcripts.transcripts(
+            recordingId: recordingId)
+        #expect(allTranscripts.map(\.id) == [freshTranscriptId])
+        #expect(allTranscripts.first?.chunking == .file)
+        #expect(try await services.transcripts.segments(transcriptId: oldTranscriptId).isEmpty)
+        let recording = try await services.recordings.fetch(id: recordingId)
+        #expect(recording?.activeTranscriptId == freshTranscriptId)
+
+        // cluster 全部重建：舊 id 不存在、無人工指派殘留
+        let newClusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(newClusters.count == 2)
+        #expect(Set(newClusters.map(\.id)).isDisjoint(with: oldClusters.map(\.id)))
+        #expect(!newClusters.contains { $0.assignmentMethod == .manual })
+
+        // 人物與聲紋保留 → 同一把聲音自動再比對回老李
+        let personAfter = try await services.persons.fetch(id: personId)
+        #expect(personAfter?.voiceprintCount == personBefore?.voiceprintCount)
+        let rematched = newClusters.filter { $0.personId == personId }
+        #expect(rematched.count == 1)
+        #expect(rematched.first?.assignmentMethod == .auto)
+
+        // 新 segments 掛上新 cluster、人工編修已不存在
+        let newSegments = try await services.transcripts.segments(
+            transcriptId: freshTranscriptId)
+        #expect(!newSegments.isEmpty)
+        #expect(newSegments.allSatisfy { $0.clusterId != nil && $0.textEdited == nil })
+    }
+
     @Test("場景候選：空場景 fallback 全部人物；有成員後限縮；衍生成員自動入列")
     func sceneCandidates() async throws {
         let (services, temp) = try makeEnvironment()
@@ -491,14 +760,17 @@ struct IdentifyPipelineTests {
             "場景已有成員（預加路人甲）→ 不再 fallback，小華不在候選內不應被指派")
     }
 
-    @Test("enqueueIdentify 重跑：重用 embeddings、人工指派保留")
+    @Test("enqueueIdentify 重跑：重新抽取 voiceprints、人工指派保留")
     func rerunPreservesManual() async throws {
-        let (services, temp) = try makeEnvironment()
+        let countingEngine = CountingSpeakerAnalysisEngine()
+        let (services, temp) = try makeEnvironment(speakerEngine: countingEngine)
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let wav = temp.appendingPathComponent("meeting.wav")
         try makeTwoSpeakerWav(at: wav)
         let (recordingId, _) = try await transcribeAndWait(services, wav)
+        let callsBeforeRerun = await countingEngine.embeddingCallCount()
+        #expect(callsBeforeRerun > 0)
 
         let clusters = try await services.speakers.clusters(recordingId: recordingId)
         let personId = try await services.identity.assign(
@@ -517,6 +789,7 @@ struct IdentifyPipelineTests {
         }
 
         let after = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(await countingEngine.embeddingCallCount() == callsBeforeRerun * 2)
         // 人工指派的 cluster 還在
         #expect(after.contains { $0.id == clusters[0].id && $0.assignmentMethod == .manual })
         // 不分裂：重跑不得為同一聲音另開新 cluster（總數不變）
@@ -528,6 +801,40 @@ struct IdentifyPipelineTests {
         #expect(segs.contains { $0.clusterId == clusters[0].id })
         #expect(segs.allSatisfy { $0.clusterId != nil })
         _ = personId
+    }
+
+    @Test("enqueueIdentify 重跑：單段人工搬移不被自動 diarization 覆寫或分裂")
+    func rerunPreservesManualSegmentMove() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, transcriptId) = try await transcribeAndWait(services, wav)
+
+        let before = try await services.transcripts.segments(transcriptId: transcriptId)
+        let moved = try #require(before.first)
+        let targetClusterId = try #require(before.first { $0.id != moved.id }?.clusterId)
+        #expect(moved.clusterId != targetClusterId)
+        try await services.speakers.assignSegment(
+            segmentId: moved.id,
+            clusterId: targetClusterId)
+
+        let stream = await services.events.subscribe()
+        let jobId = try await services.orchestrator.enqueueIdentify(recordingId: recordingId)
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed = event { break }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break
+            }
+        }
+
+        let after = try await services.transcripts.segments(transcriptId: transcriptId)
+        #expect(after.first { $0.id == moved.id }?.clusterId == targetClusterId)
+        #expect(after.first { $0.id == moved.id }?.clusterAssignedBy == .manual)
+        #expect(try await services.speakers.clusters(recordingId: recordingId).count == 2)
     }
 
     @Test("聲紋空間：視窗／入選聲紋／centroid 分類正確")

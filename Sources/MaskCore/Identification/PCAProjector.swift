@@ -51,7 +51,7 @@ public enum PCAProjector {
         let totalVariance = (0..<d).reduce(0.0) { $0 + covariance[$1 * d + $1] }
 
         // Power iteration ＋ deflation
-        var rng = SpeakerClusterer.SeededGenerator(seed: 0x9CA5)
+        var rng = SeededGenerator(seed: 0x9CA5)
         var componentVectors: [[Double]] = []
         var eigenvalues: [Double] = []
         for _ in 0..<k {
@@ -118,5 +118,19 @@ public enum PCAProjector {
         let norm = magnitude(v)
         guard norm > 0 else { return }
         for i in v.indices { v[i] /= norm }
+    }
+
+    /// 固定種子的 LCG，讓 power iteration 起點可重現。
+    private struct SeededGenerator {
+        private var state: UInt64
+
+        init(seed: UInt64) {
+            state = seed
+        }
+
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state >> 16
+        }
     }
 }

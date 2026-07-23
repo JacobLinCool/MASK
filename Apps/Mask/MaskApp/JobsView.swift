@@ -81,6 +81,7 @@ struct JobsView: View {
     private func kindLabel(_ kind: JobRecord.Kind) -> String {
         switch kind {
         case .transcribeFile: return String(localized: "轉錄")
+        case .retranscribe: return String(localized: "重新轉錄")
         case .identify: return String(localized: "語者辨識")
         case .postprocess: return String(localized: "後處理")
         case .export: return String(localized: "匯出")

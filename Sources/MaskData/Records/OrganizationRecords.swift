@@ -59,6 +59,7 @@ public struct JobRecord: Codable, Sendable, Equatable, Identifiable,
 
     public enum Kind: String, Codable, Sendable {
         case transcribeFile = "transcribe_file"
+        case retranscribe
         case identify
         case postprocess
         case export

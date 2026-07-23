@@ -69,15 +69,17 @@ public enum TranscriptExporter {
         return Data(content.utf8)
     }
 
-    /// 從 SegmentRecord 建 ExportSegment（speakerNames 供 M4 之後把 label 換成人名）。
+    /// 從 SegmentRecord 建 ExportSegment。speakerNames 以 clusterId 為 key（人名優先，
+    /// 未指派用 cluster 標籤）；raw 的 localSpeakerLabel 只在塊內一致，直接輸出會把
+    /// 不同塊的同編號混成一人，所以僅作為沒有 cluster 時的退路。
     public static func rows(
         from segments: [SegmentRecord],
         layer: ExportTextLayer,
         speakerNames: [String: String] = [:]
     ) -> [ExportSegment] {
         segments.map { segment in
-            let label = segment.localSpeakerLabel
-            let display = label.flatMap { speakerNames[$0] } ?? label
+            let display =
+                segment.clusterId.flatMap { speakerNames[$0] } ?? segment.localSpeakerLabel
             return ExportSegment(
                 start: segment.startTime,
                 end: segment.endTime,

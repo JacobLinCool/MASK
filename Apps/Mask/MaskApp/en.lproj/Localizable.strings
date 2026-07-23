@@ -70,8 +70,13 @@
 "摘要" = "Summary";
 "生成會議紀錄／重點摘要／每人觀點" = "Generate meeting minutes, a TLDR, or per-speaker perspectives.";
 "重新辨識語者" = "Identify Speakers Again";
-"此錄音尚未辨識語者，點此抽聲紋、分群並比對人物" = "Extract voiceprints, cluster speakers, and match them to people.";
-"重新抽聲紋、分群並比對人物（會覆寫自動指派，人工指派保留）" = "Re-extract voiceprints, cluster, and match people. Automatic assignments are replaced; manual assignments are preserved.";
+"重新轉錄" = "Transcribe Again";
+"重新轉錄「%@」？" = "Transcribe “%@” Again?";
+"用目前引擎從頭重新轉錄；逐字稿與語者標注會全部重置（人物與聲紋保留）" = "Re-transcribe from scratch with the current engine. The transcript and speaker annotations are reset; people and voiceprints are kept.";
+"整條 pipeline 會從頭重跑：現有逐字稿（含人工編修的文字）、語者分群與指派都會重置。人物與聲紋保留，新結果會自動再比對。" = "The whole pipeline runs again from the start: the current transcript (including manual edits), speaker clusters, and assignments are reset. People and voiceprints are kept and will be matched automatically.";
+"無法建立重新轉錄任務：%@" = "Could not create re-transcription job: %@";
+"此錄音尚未辨識語者，點此執行高精度離線分析並比對人物" = "Run high-accuracy offline diarization and match speakers to people.";
+"重新執行完整語者分析與人物比對（會覆寫自動指派，人工指派保留）" = "Run full speaker analysis and person matching again. Automatic assignments are replaced; manual assignments are preserved.";
 "套用預設（簡轉繁＋盤古之白）" = "Apply Defaults (Traditional Chinese + CJK Spacing)";
 "預設＋智慧格式化（本地 LLM）" = "Defaults + Smart Formatting (Local LLM)";
 "清除後處理結果" = "Clear Post-Processing";
@@ -81,12 +86,16 @@
 "模型處理中…" = "Processing with Model…";
 "解碼音訊中" = "Decoding Audio";
 "轉錄中 %.0f%%" = "Transcribing %.0f%%";
-"抽取聲紋中" = "Extracting Voiceprints";
+"高精度語者分析中" = "Running High-Accuracy Speaker Analysis";
 "辨識語者中" = "Identifying Speakers";
 "後處理中" = "Post-Processing";
 "任務失敗" = "Job Failed";
 "編輯文字" = "Edit Text";
 "跳到此處播放" = "Play from Here";
+"泳道" = "Lanes";
+"依標注" = "Annotated";
+"原始" = "Raw";
+"依標注：同一人物合併成一條泳道。原始：每個轉錄分段的語者各一條（分段轉錄時各段編號互不相通）。" = "Annotated: segments assigned to the same person share one lane. Raw: one lane per chunk-local speaker (labels are unrelated across transcription chunks).";
 "已人工編修" = "Manually Edited";
 "編輯片段 %@" = "Edit Segment %@";
 "原文：%@" = "Original: %@";
@@ -219,8 +228,8 @@
 "模型與套件致謝" = "Model & Package Credits";
 "OpenMOSS Team — 轉錄＋語者分割模型" = "OpenMOSS Team — transcription and speaker diarization model";
 "Prince Canuma（MIT）— MLX 音訊模型框架" = "Prince Canuma (MIT) — MLX audio model framework";
-"WeSpeaker 聲紋模型（FluidAudio 轉換）" = "WeSpeaker Voiceprint Model (FluidAudio Conversion)";
-"CC-BY-4.0 — 語者 embedding；FluidAudio SDK（Apache 2.0）" = "CC-BY-4.0 — speaker embeddings; FluidAudio SDK (Apache 2.0)";
+"Community-1＋WeSpeaker 語者模型（FluidAudio 轉換）" = "Community-1 + WeSpeaker Speaker Models (FluidAudio Conversion)";
+"離線 segmentation、PLDA/VBx clustering 與語者 embedding；FluidAudio SDK（Apache 2.0）" = "Offline segmentation, PLDA/VBx clustering, and speaker embeddings; FluidAudio SDK (Apache 2.0)";
 "Pipecat（BSD-2-Clause）— 語意斷句" = "Pipecat (BSD-2-Clause) — semantic turn detection";
 "prism-ml（Apache 2.0）— 摘要與智慧格式化（Qwen3.6-27B 2-bit、thinking）" = "prism-ml (Apache 2.0) — summaries and smart formatting (Qwen3.6-27B 2-bit, thinking)";
 "Silero Team — 語音活動偵測" = "Silero Team — voice activity detection";
@@ -231,8 +240,8 @@
 "轉錄＋語者分割（bf16，約 1.8GB）" = "Transcription + speaker diarization (bf16, about 1.8 GB)";
 "語音活動偵測（即時模式）" = "Voice activity detection (live mode)";
 "語意斷句（即時模式）" = "Semantic turn detection (live mode)";
-"WeSpeaker 聲紋（FluidAudio）" = "WeSpeaker Voiceprints (FluidAudio)";
-"人物識別 embedding（CoreML，CC-BY-4.0）" = "Person-identification embeddings (Core ML, CC-BY-4.0)";
+"高精度語者分析（FluidAudio）" = "High-Accuracy Speaker Analysis (FluidAudio)";
+"Community-1＋WeSpeaker＋PLDA/VBx（CoreML）" = "Community-1 + WeSpeaker + PLDA/VBx (Core ML)";
 "摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）" = "Summaries and smart formatting (Qwen3.6-27B 2-bit, thinking, about 8.5 GB)";
 
 /* Errors and progress */
@@ -264,7 +273,10 @@
 "%.1f tokens/s・峰值 %.1fGB" = "%.1f tokens/s · %.1f GB peak";
 "App 重新啟動時中斷，請重新執行" = "Interrupted when the app restarted. Please run the job again.";
 "聲紋 %lld/%lld" = "Voiceprint %lld/%lld";
+"高精度語者分析 %lld/%lld" = "High-accuracy speaker analysis %lld/%lld";
+"高精度辨識出 %lld 位語者" = "High-accuracy analysis identified %lld speakers";
 "辨識出 %lld 位語者" = "Identified %lld speakers";
+"分出 %lld 組語者段，跨段由人物指派連結" = "Split into %lld speaker groups; link them across chunks by assigning people";
 "後處理 %lld/%lld" = "Post-processing %lld/%lld";
 "濃縮 %lld/%lld" = "Condensing %lld/%lld";
 "再濃縮（第 %lld 輪）" = "Condensing again (round %lld)";
@@ -274,6 +286,11 @@
 "找不到檔案：%@" = "File not found: %@";
 "音訊解碼失敗：%@" = "Audio decoding failed: %@";
 "轉錄引擎未回傳結果" = "The transcription engine returned no result.";
+"語者分析失敗：%@" = "Speaker analysis failed: %@";
+"離線 diarizer 未偵測到有效語音" = "The offline diarizer did not detect valid speech.";
+"離線 diarizer 缺少 speaker centroid" = "The offline diarizer returned an incomplete speaker centroid set.";
+"無法替每段文字對齊 speaker" = "Could not align every transcript segment to a speaker.";
+"speaker centroid 不完整" = "The speaker centroid set is incomplete.";
 "找不到任務：%@" = "Job not found: %@";
 "即時錄音：%@" = "Live recording: %@";
 "無法建立系統音訊擷取（%d）。請到「系統設定 → 隱私權與安全性 → 螢幕與系統音訊錄製」允許 MASK 錄製系統音訊。" = "Could not create system audio capture (%d). In System Settings, open Privacy & Security → Screen & System Audio Recording and allow MASK to record system audio.";

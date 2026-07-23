@@ -15,6 +15,9 @@ struct RecordingDetailView: View {
     @State private var namingCluster: SpeakerClusterRecord?
     @State private var newPersonName = ""
     @State private var confirmingDelete = false
+    @State private var confirmingRetranscribe = false
+    /// 使用者手動切換的泳道模式；nil＝依標注進度自動選。
+    @State private var laneModeOverride: SpeakerLaneMode?
 
     var body: some View {
         @Bindable var model = model
@@ -73,6 +76,7 @@ struct RecordingDetailView: View {
         } message: {
             Text("此語者的聲紋會記錄到新人物，之後的錄音可自動辨識。")
         }
+        .onChange(of: recording.id) { laneModeOverride = nil }
         .onDisappear { playback.stop() }
         .sheet(item: $editingSegment) { segment in
             EditSegmentSheet(segment: segment) { newText in
@@ -87,7 +91,10 @@ struct RecordingDetailView: View {
     private var content: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
-                TimelinePane(recording: recording, segments: segments, playback: playback)
+                TimelinePane(
+                    recording: recording, segments: segments, clusters: clusters,
+                    personColors: personColors, laneMode: effectiveLaneMode,
+                    playback: playback)
                 playbackBar
                 if !clusters.isEmpty {
                     speakerPanel
@@ -260,7 +267,46 @@ struct RecordingDetailView: View {
             .foregroundStyle(.secondary)
 
             Spacer(minLength: 0)
+
+            Picker("泳道", selection: laneModeBinding) {
+                Text("依標注").tag(SpeakerLaneMode.annotated)
+                Text("原始").tag(SpeakerLaneMode.raw)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .disabled(clusters.isEmpty)
+            .help("依標注：同一人物合併成一條泳道。原始：每個轉錄分段的語者各一條（分段轉錄時各段編號互不相通）。")
         }
+    }
+
+    /// 泳道模式：手動切換優先；否則全部語者標注完＝依標注，
+    /// 還在標注階段＝原始（即時錄音例外——每 turn 一塊，原始泳道會爆量）。
+    private var effectiveLaneMode: SpeakerLaneMode {
+        if let laneModeOverride { return laneModeOverride }
+        guard !clusters.isEmpty else { return .raw }
+        let fullyAnnotated = clusters.allSatisfy {
+            $0.personId != nil && $0.assignmentMethod != .suggested
+        }
+        if fullyAnnotated { return .annotated }
+        return recording.sourceType == .live ? .annotated : .raw
+    }
+
+    private var laneModeBinding: Binding<SpeakerLaneMode> {
+        Binding(
+            get: { effectiveLaneMode },
+            set: { laneModeOverride = $0 }
+        )
+    }
+
+    private var personColors: [String: Color] {
+        var map: [String: Color] = [:]
+        for person in model.persons {
+            if let hex = person.colorHex, let color = Color(hex: hex) {
+                map[person.id] = color
+            }
+        }
+        return map
     }
 
     @ToolbarContentBuilder
@@ -306,6 +352,27 @@ struct RecordingDetailView: View {
         }
         ToolbarItem {
             Button {
+                confirmingRetranscribe = true
+            } label: {
+                Label("重新轉錄", systemImage: "arrow.trianglehead.2.counterclockwise")
+            }
+            .disabled(model.currentJob != nil)
+            .help("用目前引擎從頭重新轉錄；逐字稿與語者標注會全部重置（人物與聲紋保留）")
+            .confirmationDialog(
+                "重新轉錄「\(recording.title)」？",
+                isPresented: $confirmingRetranscribe,
+                titleVisibility: .visible
+            ) {
+                Button("重新轉錄", role: .destructive) {
+                    Task { await model.retranscribe(recording) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("整條 pipeline 會從頭重跑：現有逐字稿（含人工編修的文字）、語者分群與指派都會重置。人物與聲紋保留，新結果會自動再比對。")
+            }
+        }
+        ToolbarItem {
+            Button {
                 Task { await model.reidentify(recording) }
             } label: {
                 Label("重新辨識語者", systemImage: "person.crop.circle.badge.questionmark")
@@ -313,8 +380,8 @@ struct RecordingDetailView: View {
             .disabled(segments.isEmpty || model.currentJob != nil)
             .help(
                 clusters.isEmpty
-                    ? String(localized: "此錄音尚未辨識語者，點此抽聲紋、分群並比對人物")
-                    : String(localized: "重新抽聲紋、分群並比對人物（會覆寫自動指派，人工指派保留）"))
+                    ? String(localized: "此錄音尚未辨識語者，點此執行高精度離線分析並比對人物")
+                    : String(localized: "重新執行完整語者分析與人物比對（會覆寫自動指派，人工指派保留）"))
         }
         ToolbarItem {
             Menu {
@@ -388,15 +455,24 @@ struct RecordingDetailView: View {
     }
 
     private var subtitle: String {
-        let speakers = Set(segments.compactMap(\.localSpeakerLabel))
         var parts = [TranscriptExporter.clockTime(recording.durationSeconds)]
         if !segments.isEmpty {
             parts.append(String.localizedStringWithFormat(
                 String(localized: "%lld 段"), segments.count))
         }
-        if !speakers.isEmpty {
+        // 全部標注完＝實際人物數；否則以標籤聯集近似（分段轉錄的 cluster 數會高估）
+        let assignedPersons = Set(
+            clusters.compactMap { $0.assignmentMethod != .suggested ? $0.personId : nil })
+        let fullyAnnotated =
+            !clusters.isEmpty
+            && clusters.allSatisfy { $0.personId != nil && $0.assignmentMethod != .suggested }
+        let speakerCount =
+            fullyAnnotated
+            ? assignedPersons.count
+            : Set(segments.compactMap(\.localSpeakerLabel)).count
+        if speakerCount > 0 {
             parts.append(String.localizedStringWithFormat(
-                String(localized: "%lld 位語者"), speakers.count))
+                String(localized: "%lld 位語者"), speakerCount))
         }
         return parts.joined(separator: "・")
     }
@@ -411,7 +487,8 @@ struct RecordingDetailView: View {
     }
 
     private func exportViaPanel(format: ExportFormat) {
-        let rows = TranscriptExporter.rows(from: segments, layer: .edited)
+        let rows = TranscriptExporter.rows(
+            from: segments, layer: .edited, speakerNames: segmentSpeakerNames)
         let data = TranscriptExporter.export(
             format: format, title: recording.title,
             durationSeconds: recording.durationSeconds, segments: rows)
@@ -486,7 +563,7 @@ struct TranscribingView: View {
         case .transcribing:
             return String(
                 format: String(localized: "轉錄中 %.0f%%"), job.fraction * 100)
-        case .embedding: return String(localized: "抽取聲紋中")
+        case .embedding: return String(localized: "高精度語者分析中")
         case .identifying: return String(localized: "辨識語者中")
         case .postprocessing: return String(localized: "後處理中")
         case .failed: return String(localized: "任務失敗")

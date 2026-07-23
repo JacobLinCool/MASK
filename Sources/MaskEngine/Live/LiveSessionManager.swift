@@ -12,7 +12,7 @@ public actor LiveSessionManager: LiveSessionControlling {
 
     private let services: MaskServices
     private let transcriber: MossTranscriber
-    private let embedder: FluidEmbeddingEngine?
+    private let speakerEngine: (any SpeakerEmbeddingEngine)?
 
     private var vad: SileroVAD?
     private var vadState: SileroVADStreamingState?
@@ -52,11 +52,11 @@ public actor LiveSessionManager: LiveSessionControlling {
     public init(
         services: MaskServices,
         transcriber: MossTranscriber,
-        embedder: FluidEmbeddingEngine?
+        speakerEngine: (any SpeakerEmbeddingEngine)?
     ) {
         self.services = services
         self.transcriber = transcriber
-        self.embedder = embedder
+        self.speakerEngine = speakerEngine
     }
 
     public var isActive: Bool { sessionId != nil }
@@ -275,9 +275,9 @@ public actor LiveSessionManager: LiveSessionControlling {
             var personId: String?
             var personName: String?
             var confidence: Double?
-            if let embedder, !segments.isEmpty {
+            if let speakerEngine, !segments.isEmpty {
                 let clip = Array(samples.prefix(10 * 16000))
-                if let vector = try? await embedder.embedding(for: clip) {
+                if let vector = try? await speakerEngine.embedding(for: clip) {
                     let candidates =
                         (try? await services.identity.matchCandidates(
                             collectionId: collectionId)) ?? []
@@ -329,9 +329,10 @@ public actor LiveSessionManager: LiveSessionControlling {
         recording.peaksPath = peaksURL.path
         try await services.recordings.insert(recording)
 
-        // turns → segments（chunkIndex = turnId：MOSS 標籤只在 turn 內一致，
-        // 交給正式 identify pipeline 做跨 turn clustering）
-        let transcript = TranscriptRecord(recordingId: recording.id, engine: "moss")
+        // turns → segments（chunkIndex = turnId：MOSS 標籤只在 turn 內一致；
+        // 儲存後由完整錄音的 offline diarization 建立 recording-level speaker timeline）
+        let transcript = TranscriptRecord(
+            recordingId: recording.id, engine: "moss", chunking: .turn)
         var segmentRecords: [SegmentRecord] = []
         var index = 0
         for turn in finishedTurns.sorted(by: { $0.turnId < $1.turnId }) {

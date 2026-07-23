@@ -77,21 +77,21 @@ final class AppModel {
         do {
             let database = try AppDatabase(path: AppDatabase.defaultPath())
             let transcriber = MossTranscriber()
-            let embedder = FluidEmbeddingEngine()
+            let speakerEngine = HybridSpeakerAttributionEngine()
             let summaryEngine = MLXLMSummaryEngine()
             PostProcessRegistry.registerTextEngine(summaryEngine)
             let services = MaskServices(
                 database: database,
                 engine: transcriber,
-                embedder: embedder,
+                speakerEngine: speakerEngine,
                 summaryEngine: summaryEngine,
                 dataDirectory: AppDatabase.defaultDataDirectory()
             )
             self.services = services
             self.live = LiveSessionManager(
-                services: services, transcriber: transcriber, embedder: embedder)
+                services: services, transcriber: transcriber, speakerEngine: speakerEngine)
             self.transcriberRef = transcriber
-            self.embedderRef = embedder
+            self.speakerEngineRef = speakerEngine
         } catch {
             fatalError("資料庫初始化失敗：\(error)")
         }
@@ -252,21 +252,24 @@ final class AppModel {
 
     /// 保留具體型別參照供載卸模型（services.engine 是 protocol）。
     private var transcriberRef: MossTranscriber?
-    private var embedderRef: FluidEmbeddingEngine?
+    private var speakerEngineRef: HybridSpeakerAttributionEngine?
 
-    func registerEngines(transcriber: MossTranscriber, embedder: FluidEmbeddingEngine) {
+    func registerEngines(
+        transcriber: MossTranscriber,
+        speakerEngine: HybridSpeakerAttributionEngine
+    ) {
         transcriberRef = transcriber
-        embedderRef = embedder
+        speakerEngineRef = speakerEngine
     }
 
     func preloadModels() async {
         try? await transcriberRef?.preload()
-        try? await embedderRef?.preload()
+        try? await speakerEngineRef?.preload()
     }
 
     func unloadModels() async {
         await transcriberRef?.unload()
-        await embedderRef?.unload()
+        await speakerEngineRef?.unload()
     }
 
     // MARK: - 即時錄音
@@ -358,6 +361,20 @@ final class AppModel {
             selectedRecordingId = recordingId
         } catch {
             initError = String(localized: "無法建立轉錄任務：\(error.localizedDescription)")
+        }
+    }
+
+    /// 重新轉錄：pipeline 從頭重跑。逐字稿（含人工編修）、聲紋 embeddings、
+    /// 語者分群與指派全部重置；人物與 voiceprints 保留，新結果自動再比對。
+    func retranscribe(_ recording: RecordingRecord) async {
+        do {
+            let jobId = try await services.orchestrator.enqueueRetranscribe(
+                recordingId: recording.id)
+            activeJobs[jobId] = JobProgress(
+                state: .queued, fraction: 0, detail: nil, recordingId: recording.id)
+            jobForRecording[recording.id] = jobId
+        } catch {
+            initError = String(localized: "無法建立重新轉錄任務：\(error.localizedDescription)")
         }
     }
 

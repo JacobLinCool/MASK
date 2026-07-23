@@ -237,7 +237,7 @@ struct MaskCLI {
         let live = LiveSessionManager(
             services: context.services,
             transcriber: context.transcriber,
-            embedder: context.embedder)
+            speakerEngine: context.speakerEngine)
         await context.services.orchestrator.recoverInterruptedJobs()
         try? await context.services.identity.ensurePersonColors()
         let removed = (try? await context.services.cleanupOrphanFiles()) ?? 0
@@ -264,7 +264,7 @@ struct MaskCLI {
     struct CLIContext {
         var services: MaskServices
         var transcriber: MossTranscriber
-        var embedder: FluidEmbeddingEngine
+        var speakerEngine: HybridSpeakerAttributionEngine
     }
 
     static func makeContext(
@@ -279,16 +279,19 @@ struct MaskCLI {
             ?? AppDatabase.defaultDataDirectory()
         let database = try AppDatabase(path: databaseURL)
         let transcriber = MossTranscriber(modelRepo: modelRepo)
-        let embedder = FluidEmbeddingEngine()
+        let speakerEngine = HybridSpeakerAttributionEngine()
         let summaryEngine = MLXLMSummaryEngine(modelRepo: summaryModelRepo)
         PostProcessRegistry.registerTextEngine(summaryEngine)
         let services = MaskServices(
             database: database,
             engine: transcriber,
-            embedder: embedder,
+            speakerEngine: speakerEngine,
             summaryEngine: summaryEngine,
             dataDirectory: dataDirectory)
-        return CLIContext(services: services, transcriber: transcriber, embedder: embedder)
+        return CLIContext(
+            services: services,
+            transcriber: transcriber,
+            speakerEngine: speakerEngine)
     }
 
     static func makeServices(

@@ -147,6 +147,13 @@
         "responses": { "202": { "description": "{jobId}" } }
       }
     },
+    "/v1/recordings/{id}/retranscribe": {
+      "post": {
+        "summary": "重新轉錄（pipeline 從頭重跑；逐字稿與語者標注重置，人物與聲紋保留）",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "202": { "description": "{jobId}" } }
+      }
+    },
     "/v1/segments/{id}": {
       "patch": {
         "summary": "人工編修 segment 文字（textEdited；null 還原）",

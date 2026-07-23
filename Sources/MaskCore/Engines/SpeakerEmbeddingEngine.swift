@@ -1,6 +1,6 @@
 import Foundation
 
-/// 語者聲紋抽取引擎。MaskEngine 的 FluidEmbeddingEngine（CoreML wespeaker）實作；測試用 mock。
+/// 語者聲紋抽取引擎。production attribution 與即時人物提示共用此 WeSpeaker 空間。
 public protocol SpeakerEmbeddingEngine: Sendable {
     /// 向量維度（wespeaker_v2 = 256）。
     var dimensions: Int { get }

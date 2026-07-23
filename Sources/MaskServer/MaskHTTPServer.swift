@@ -210,7 +210,20 @@ public actor MaskHTTPServer {
             let layer =
                 ExportTextLayer(rawValue: Self.query(request, "text") ?? "edited") ?? .edited
             let segments = try await services.transcripts.segments(transcriptId: transcriptId)
-            let rows = TranscriptExporter.rows(from: segments, layer: layer)
+            // clusterId → 顯示名稱（人名優先；未確認的建議不算指派）
+            var speakerNames: [String: String] = [:]
+            for cluster in try await services.speakers.clusters(recordingId: id) {
+                if let personId = cluster.personId,
+                    cluster.assignmentMethod != .suggested,
+                    let person = try await services.persons.fetch(id: personId)
+                {
+                    speakerNames[cluster.id] = person.name
+                } else {
+                    speakerNames[cluster.id] = cluster.displayLabel
+                }
+            }
+            let rows = TranscriptExporter.rows(
+                from: segments, layer: layer, speakerNames: speakerNames)
             let data = TranscriptExporter.export(
                 format: format, title: recording.title,
                 durationSeconds: recording.durationSeconds, segments: rows)

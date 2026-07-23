@@ -9,15 +9,17 @@ MASK is a native SwiftUI app for people who need searchable meeting memory witho
 Most transcription products stop at “speaker 1” and “speaker 2,” and many send the original recording to a cloud service. MASK treats a person's identity as durable local knowledge:
 
 - MOSS produces the transcript, timestamps, and context-aware local speaker labels together.
-- Voice embeddings stitch labels across chunks and recognize the same person in later recordings.
+- A second, full-recording FluidAudio pass (pyannote Community-1 segmentation, WeSpeaker embeddings, and PLDA/VBx clustering) determines who spoke when; deterministic timeline fusion aligns those speakers back to MOSS's text and timestamps.
+- MOSS's chunk-local labels remain available as an auditable raw layer. Annotated speakers are recording-global, and confirmed voiceprints link the same person across later recordings.
 - Manual corrections always win over automatic assignments.
 - “Scenes” grow their membership from recordings instead of requiring a roster to be maintained by hand.
 - Every recording can produce meeting minutes, a TL;DR, or a per-speaker viewpoint analysis.
 
 ## What it does
 
-- **Transcription + diarization:** MOSS-Transcribe-Diarize on MLX, with one model producing text, timestamps, and speaker labels.
-- **Persistent people:** FluidAudio/WeSpeaker embeddings identify a speaker across recordings.
+- **Transcription:** MOSS-Transcribe-Diarize on MLX produces text, timestamps, and a raw speaker-label layer.
+- **High-accuracy diarization:** FluidAudio's offline Community-1 + WeSpeaker + PLDA/VBx pipeline creates a recording-level speaker timeline, then fuses it with the MOSS timestamps.
+- **Persistent people:** WeSpeaker voiceprints identify a confirmed speaker across recordings.
 - **Live capture:** microphone, system audio, or a drift-compensated mix of both.
 - **Local summaries:** Ternary-Bonsai-27B 2-bit on MLX, including map-reduce for long transcripts.
 - **Codex summaries:** an official `codex://threads/new` deep link opens a pre-filled task; short-lived localhost callbacks stream human-readable progress and return the final Markdown to MASK.
@@ -66,7 +68,7 @@ Sources/
 Apps/Mask/     Thin SwiftUI shell; UI and HTTP handlers call MaskServices
 ```
 
-Speaker data has three layers: MOSS local labels (for example `S01`, only stable within a chunk), recording-level clusters, and cross-recording people. Voiceprints are supporting evidence for identity; they never override a manual correction or replace MOSS's context-aware turn labels.
+Speaker data has three layers: auditable MOSS local labels (for example `S01`, scoped to a chunk), high-accuracy recording-level clusters, and cross-recording people. Strong FluidAudio timeline evidence may correct a MOSS label in the annotated layer; label consensus fills small diarizer boundary gaps. Manual corrections always override both automatic systems.
 
 ## Requirements
 
@@ -92,7 +94,7 @@ open Apps/Mask/DerivedData/Build/Products/Release/Mask.app
 make install
 ```
 
-The first transcription downloads MOSS (~1.8 GB). The first use of persistent speaker identity downloads the FluidAudio diarizer models (~100 MB). The built-in summary mode downloads Ternary-Bonsai-27B (~8.5 GB); choosing Codex avoids that download.
+The first transcription downloads MOSS (~1.8 GB). The first high-accuracy speaker analysis downloads FluidAudio's offline diarization and voiceprint models. The built-in summary mode downloads Ternary-Bonsai-27B (~8.5 GB); choosing Codex avoids that download.
 
 ### CLI
 
@@ -110,7 +112,7 @@ make cli
 swift test
 ```
 
-The suite covers data migrations, transcript export, diarization invariants, persistent identity, summary map-reduce, API/OpenAPI completeness, and the Codex capability/progress/completion lifecycle. Tests use in-memory GRDB databases, synthetic audio, and mock inference engines, so no GPU model download is required.
+The suite covers data migrations, transcript export, MOSS/timeline fusion (including wrong labels and boundary gaps), recording-level diarization, persistent identity, summary map-reduce, API/OpenAPI completeness, and the Codex capability/progress/completion lifecycle. Tests use in-memory GRDB databases, synthetic audio, and mock inference engines, so no GPU model download is required.
 
 For a quick manual demo:
 
@@ -137,7 +139,7 @@ The runtime Codex integration is also part of the product: users can delegate st
 - [MOSS-Transcribe-Diarize](https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize)
 - [mlx-audio-swift](https://github.com/Blaizzy/mlx-audio-swift) (MIT)
 - [MLX / mlx-swift](https://github.com/ml-explore/mlx-swift) (MIT)
-- [FluidAudio](https://github.com/FluidInference/FluidAudio) / WeSpeaker embeddings
+- [FluidAudio](https://github.com/FluidInference/FluidAudio) / pyannote Community-1, WeSpeaker, and PLDA/VBx
 - [Smart Turn v3](https://github.com/pipecat-ai/smart-turn) (BSD-2-Clause)
 - [Ternary-Bonsai-27B](https://huggingface.co/prism-ml/Ternary-Bonsai-27B-mlx-2bit) (Apache-2.0)
 - [GRDB.swift](https://github.com/groue/GRDB.swift) (MIT)

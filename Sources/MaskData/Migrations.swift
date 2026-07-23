@@ -147,6 +147,12 @@ enum Migrations {
                 """)
         }
 
+        // transcript 的原始切塊方式（'file'＝低能量點切塊、'turn'＝live 逐 turn）。
+        // 保留作為 MOSS local speaker label 的 scope 與稽核資訊。
+        migrator.registerMigration("v3-transcript-chunking") { db in
+            try db.execute(sql: "ALTER TABLE transcripts ADD COLUMN chunking TEXT")
+        }
+
         return migrator
     }
 }

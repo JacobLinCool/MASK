@@ -30,6 +30,20 @@ public struct TranscriptRepository: Sendable {
         try await db.reader.read { try TranscriptRecord.fetchOne($0, key: id) }
     }
 
+    /// 重新轉錄時的下游重置：刪除該錄音全部 transcripts（FK cascade 連帶 segments 與
+    /// segment_embeddings；voiceprints.sourceSegmentId SET NULL、聲紋本體保留）並清
+    /// activeTranscriptId。單一 transaction。
+    public func deleteAll(recordingId: String) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: "UPDATE recordings SET activeTranscriptId = NULL, updatedAt = ? WHERE id = ?",
+                arguments: [Date(), recordingId])
+            try database.execute(
+                sql: "DELETE FROM transcripts WHERE recordingId = ?",
+                arguments: [recordingId])
+        }
+    }
+
     public func transcripts(recordingId: String) async throws -> [TranscriptRecord] {
         try await db.reader.read {
             try TranscriptRecord

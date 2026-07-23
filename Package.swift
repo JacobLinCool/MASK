@@ -12,6 +12,9 @@ let package = Package(
         .library(name: "MaskEngine", targets: ["MaskEngine"]),
         .library(name: "MaskServer", targets: ["MaskServer"]),
         .executable(name: "mask", targets: ["MaskCLI"]),
+        .executable(
+            name: "mask-diarization-benchmark",
+            targets: ["MaskDiarizationBenchmark"]),
     ],
     dependencies: [
         .package(
@@ -100,6 +103,15 @@ let package = Package(
             name: "MaskCLI",
             dependencies: ["MaskCore", "MaskData", "MaskEngine", "MaskServer"]
         ),
+        // 可重現的一小時 speaker diarization 驗證工具；與產品共用同一個 engine。
+        .target(
+            name: "MaskDiarizationBenchmarkKit",
+            dependencies: ["MaskCore", "MaskEngine"]
+        ),
+        .executableTarget(
+            name: "MaskDiarizationBenchmark",
+            dependencies: ["MaskDiarizationBenchmarkKit"]
+        ),
         .testTarget(
             name: "MaskDataTests",
             dependencies: ["MaskData"]
@@ -112,6 +124,10 @@ let package = Package(
         .testTarget(
             name: "MaskServerTests",
             dependencies: ["MaskServer"]
+        ),
+        .testTarget(
+            name: "MaskDiarizationBenchmarkTests",
+            dependencies: ["MaskDiarizationBenchmarkKit"]
         ),
     ]
 )
