@@ -1,0 +1,44 @@
+diff --git a/Sources/Tools/mlx-audio-swift-stt/App.swift b/Sources/Tools/mlx-audio-swift-stt/App.swift
+index 7ff1ce7..d065a23 100644
+--- a/Sources/Tools/mlx-audio-swift-stt/App.swift
++++ b/Sources/Tools/mlx-audio-swift-stt/App.swift
+@@ -75,6 +75,7 @@ private struct Options {
+     var frameThreshold = 25
+     var stream = false
+     var context: String? = nil
++    var prompt: String? = nil
+     var prefillStepSize = 2048
+     var genKwargsRaw: String? = nil
+     var text = ""
+@@ -129,6 +130,9 @@ private struct Options {
+             case "--context":
+                 guard let v = it.next() else { throw CLIError.missingValue(arg) }
+                 options.context = v
++            case "--prompt":
++                guard let v = it.next() else { throw CLIError.missingValue(arg) }
++                options.prompt = v
+             case "--prefill-step-size":
+                 guard let v = it.next() else { throw CLIError.missingValue(arg) }
+                 guard let value = Int(v) else { throw CLIError.invalidValue(arg, v) }
+@@ -308,7 +312,20 @@ enum App {
+                 repetitionContextSize: options.repetitionContextSize ?? params.repetitionContextSize
+             )
+ 
+-            if options.stream {
++            if let moss = sttModel as? MossTranscribeDiarizeModel, let prompt = options.prompt {
++                // MOSS supports custom prompts (hotwords/context); only the concrete
++                // non-streaming API exposes it, so bypass the protocol path here.
++                output = moss.generate(
++                    audio: audio,
++                    maxTokens: params.maxTokens,
++                    temperature: params.temperature,
++                    chunkDuration: params.chunkDuration,
++                    minChunkDuration: params.minChunkDuration,
++                    repetitionPenalty: params.repetitionPenalty,
++                    repetitionContextSize: params.repetitionContextSize,
++                    prompt: prompt
++                )
++            } else if options.stream {
+                 output = try await runStreaming(model: sttModel, audio: audio, parameters: params)
+             } else {
+                 output = sttModel.generate(audio: audio, generationParameters: params)
