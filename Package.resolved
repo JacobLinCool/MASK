@@ -1,5 +1,5 @@
 {
-  "originHash" : "37ddbb2162118d9e285eb9ac51aec5acce60a96f59a6089ad6f6225896e164ac",
+  "originHash" : "c2ed9eb68d502cb14b2124494ef7c54cdc3aba8a69a1c0f10b0afbf5390f895c",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -40,9 +40,10 @@
     {
       "identity" : "mlx-audio-swift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Blaizzy/mlx-audio-swift.git",
+      "location" : "https://github.com/JacobLinCool/mlx-audio-swift.git",
       "state" : {
-        "revision" : "542fffacb3be8de47024b3b54888f71d72d46d30"
+        "branch" : "feat/moss-prompt-and-logprobs",
+        "revision" : "68bea816141237ad7551b971c0b84d0f5774407e"
       }
     },
     {

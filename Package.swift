@@ -18,8 +18,8 @@ let package = Package(
     ],
     dependencies: [
         .package(
-            url: "https://github.com/Blaizzy/mlx-audio-swift.git",
-            revision: "542fffacb3be8de47024b3b54888f71d72d46d30"
+            url: "https://github.com/JacobLinCool/mlx-audio-swift.git",
+            branch: "feat/moss-prompt-and-logprobs"
         ),
         .package(
             url: "https://github.com/groue/GRDB.swift.git",

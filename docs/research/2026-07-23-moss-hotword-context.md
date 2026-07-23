@@ -68,3 +68,16 @@ swift build -c release --product mlx-audio-swift-stt   # metallib 已 colocated 
   --output-path /tmp/out --format txt --max-tokens 1024 \
   --prompt "Transcribe the audio into text. Start each segment with the start timestamp and speaker label ([S01], [S02], [S03], ...), write the corresponding spoken content, and end each segment with the ending timestamp to clearly mark the segment range. Hotwords: 京都, 神户"
 ```
+
+## 進度更新（2026-07-24）：fork 已實作兩個上游功能
+
+在本地 fork `JacobLinCool/mlx-audio-swift` 開了 branch **`feat/moss-prompt-and-logprobs`**（已 push），MASK 的 `Package.swift` 已改指這個 branch（`MaskEngine` 建置通過）。兩個功能都是**加法式、opt-in**，透過 `STTGenerateParameters` 走既有的 `generateStream(audio:generationParameters:)` 協定，不動簽名：
+
+1. **prompt 接進 `generateStream`**：先前 `generateStream` 內部寫死 `prompt: nil`，客製 prompt（hotword）只有非串流 `generate()` 能用。現在 `STTGenerateParameters.prompt` 會一路傳到 `generateSingleChunk`。實測 `--stream --prompt "…Hotwords: 京都, 神户"` 成功修正「珍珠汉神户→京都和神户」。
+2. **top-K token logprobs**：`STTGenerateParameters.logprobsTopK > 0` 時，逐生成 token 擷取 top-K log-softmax（全 vocab），放進 `STTOutput.tokenLogprobs`（與 generated tokens 1:1 對齊）。因為 `[S01]` 解碼為 `[S`,`0`,`1`,`]`，speaker 選擇就是「`[S0` 後那個數字位」對數字 token 的分布——near-tie（如 `1`=S01 vs `2`=S02）即代表兩位聲學相近的 speaker。關閉時零成本。
+
+**驗證所見**：kobe 片與 3 分鐘片的所有 speaker 決策 digit 機率都 ≥0.97（p≈1.0），MOSS 對 digit token 極度自信，乾淨音訊上看不到 near-tie。→ 下游用 digit logits 修相近 speaker 的訊號，只有在真正模糊的音訊（重疊語音、相似嗓音）才會出現；這個功能提供了觀察的原料。
+
+CLI：fork 的 `mlx-audio-swift-stt` 也加了 `--prompt` 與 `--logprobs-top-k`（JSON 輸出 `token_logprobs`）。
+
+**尚未做（follow-on，需產品決策）**：MASK 端消費——`TranscriptionOptions.hotwords`／`MossTranscriber` 組 prompt（場景成員人名＋詞彙表當來源）、以及讀 `tokenLogprobs` 做 speaker 分布調校。目前 fork 功能就緒、MASK 已可存取，但 MASK 尚未實際傳 hotword 或讀 logprobs。
