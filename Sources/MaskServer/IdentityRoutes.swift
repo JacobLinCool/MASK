@@ -29,6 +29,10 @@ struct PersonDTO: Codable {
     var id: String
     var name: String
     var note: String?
+    /// 別稱／綽號：與 name 一同餵給模型當 hotword
+    var aliases: [String]
+    /// 是否為 app 使用者本人（onboarding 建立）
+    var isSelf: Bool
     var colorHex: String?
     var voiceprintCount: Int
     var archived: Bool
@@ -38,6 +42,8 @@ struct PersonDTO: Codable {
         id = record.id
         name = record.name
         note = record.note
+        aliases = record.aliases
+        isSelf = record.isSelf
         colorHex = record.colorHex
         voiceprintCount = record.voiceprintCount
         archived = record.archivedAt != nil
@@ -160,12 +166,19 @@ extension MaskHTTPServer {
             struct PatchDTO: Codable {
                 var name: String?
                 var note: String?
+                var aliases: [String]?
                 var colorHex: String?
                 var archived: Bool?
             }
             let body = try await Self.decode(PatchDTO.self, from: request)
             if let name = body.name, !name.isEmpty { person.name = name }
             if let note = body.note { person.note = note.isEmpty ? nil : note }
+            if let aliases = body.aliases {
+                // 整組取代（空陣列＝清空）；trim 後去掉空字串
+                person.aliases = aliases
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+            }
             if let colorHex = body.colorHex { person.colorHex = colorHex }
             if let archived = body.archived {
                 person.archivedAt = archived ? Date() : nil

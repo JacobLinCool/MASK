@@ -63,6 +63,38 @@ public struct VocabularyRepository: Sendable {
         }
     }
 
+    /// Replaces a scene's entire vocabulary in one transaction (idempotent write-back for
+    /// agent curation). Terms already present keep their `addedAt`/`useCount` so recency
+    /// ordering is not reset by an unrelated edit; `pinned` is taken from the incoming set.
+    public func replaceAll(
+        collectionId: String, terms: [(term: String, pinned: Bool)]
+    ) async throws {
+        try await db.writer.write { database in
+            let existing = try CollectionVocabularyRecord
+                .filter(Column("collectionId") == collectionId)
+                .fetchAll(database)
+            let byTerm = Dictionary(existing.map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
+
+            try database.execute(
+                sql: "DELETE FROM collection_vocabulary WHERE collectionId = ?",
+                arguments: [collectionId])
+
+            var seen = Set<String>()
+            for item in terms {
+                let trimmed = item.term.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+                if var kept = byTerm[trimmed] {
+                    kept.pinned = item.pinned
+                    try kept.insert(database)
+                } else {
+                    try CollectionVocabularyRecord(
+                        collectionId: collectionId, term: trimmed, pinned: item.pinned
+                    ).insert(database)
+                }
+            }
+        }
+    }
+
     public func setPinned(id: String, pinned: Bool) async throws {
         try await db.writer.write { database in
             try database.execute(

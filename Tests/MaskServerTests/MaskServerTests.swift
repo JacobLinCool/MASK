@@ -424,6 +424,109 @@ struct VocabularyAPITests {
         #expect(after.map(\.term) == ["京都"])
     }
 
+    @Test("agent 迴圈：讀 context → 整組寫回詞彙表 → 別稱可讀可寫")
+    func agentContextLoop() async throws {
+        let env = try await TestEnvironment.start()
+        defer { Task { await env.cleanup() } }
+
+        // 場景＋成員（帶別稱）＋詞彙
+        let (cData, _) = try await env.request(
+            "POST", "v1/collections", body: try json(["name": "每週會議"]))
+        let scene = try decoder.decode(CollectionDTO.self, from: cData)
+        let (pData, _) = try await env.request(
+            "POST", "v1/persons", body: try json(["name": "王小明"]))
+        let person = try decoder.decode(PersonDTO.self, from: pData)
+        #expect(person.aliases.isEmpty)
+
+        // 別稱可寫（先前 PATCH 不支援 aliases，這條是死路）
+        let (patched, patchResp) = try await env.request(
+            "PATCH", "v1/persons/\(person.id)",
+            body: try json(["aliases": ["小明", " 明哥 ", ""]]))
+        #expect(patchResp.statusCode == 200)
+        let updated = try decoder.decode(PersonDTO.self, from: patched)
+        #expect(updated.aliases == ["小明", "明哥"], "應 trim 並去掉空字串")
+
+        _ = try await env.request(
+            "PUT", "v1/collections/\(scene.id)/members",
+            body: try json(["personIds": [person.id]]))
+        _ = try await env.request(
+            "POST", "v1/collections/\(scene.id)/vocabulary", body: try json(["term": "舊詞"]))
+
+        // 讀 context：成員別稱、詞彙、實際送出的 prompt 都在同一包
+        let (ctxData, ctxResp) = try await env.request(
+            "GET", "v1/collections/\(scene.id)/context")
+        #expect(ctxResp.statusCode == 200)
+        let context = try decoder.decode(SceneContextDTO.self, from: ctxData)
+        #expect(context.scene.id == scene.id)
+        #expect(context.members.first?.aliases == ["小明", "明哥"])
+        #expect(context.vocabulary.map(\.term) == ["舊詞"])
+        let prompt = try #require(context.effectiveHotwordPrompt)
+        #expect(prompt.contains("舊詞"))
+        #expect(prompt.contains("小明"), "成員別稱應進 hotword")
+
+        // 整組寫回（agent 整理結果）
+        let (putData, putResp) = try await env.request(
+            "PUT", "v1/collections/\(scene.id)/vocabulary",
+            body: try json([
+                "terms": [
+                    ["term": "易用性評估", "pinned": true],
+                    ["term": "舊詞"],
+                    ["term": "  "],
+                ]
+            ]))
+        #expect(putResp.statusCode == 200)
+        let written = try decoder.decode([VocabularyTermDTO].self, from: putData)
+        #expect(Set(written.map(\.term)) == ["易用性評估", "舊詞"], "空白詞應被丟棄")
+        #expect(written.first { $0.term == "易用性評估" }?.pinned == true)
+
+        // 沒列進去的詞會被移除（整組取代語意）
+        let (afterData, _) = try await env.request(
+            "PUT", "v1/collections/\(scene.id)/vocabulary",
+            body: try json(["terms": [["term": "只剩這個"]]]))
+        let after = try decoder.decode([VocabularyTermDTO].self, from: afterData)
+        #expect(after.map(\.term) == ["只剩這個"])
+    }
+
+    @Test("context 的 transcripts=none 只回中繼資料")
+    func contextWithoutTranscripts() async throws {
+        let env = try await TestEnvironment.start()
+        defer { Task { await env.cleanup() } }
+
+        let wav = env.temp.appendingPathComponent("ctx.wav")
+        try makeServerTestWav(at: wav)
+        struct Req: Codable {
+            var path: String
+            var chain: [String]
+        }
+        let (enqData, _) = try await env.request(
+            "POST", "v1/transcriptions",
+            body: try JSONEncoder().encode(Req(path: wav.path, chain: [])))
+        let enqueued = try JSONDecoder().decode(EnqueuedDTO.self, from: enqData)
+        for _ in 0..<100 {
+            let (jobData, _) = try await env.request("GET", "v1/jobs/\(enqueued.jobId)")
+            let d = JSONDecoder()
+            d.dateDecodingStrategy = .iso8601
+            if try d.decode(JobDTO.self, from: jobData).state == "done" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        // 未指定場景的錄音歸屬預設場景
+        _ = try await env.services.collections.ensureDefaultScene()
+        let base = "v1/collections/\(CollectionRecord.defaultId)/context"
+
+        let (fullData, _) = try await env.request("GET", base)
+        let full = try decoder.decode(SceneContextDTO.self, from: fullData)
+        let recording = try #require(full.recordings.first { $0.id == enqueued.recordingId })
+        #expect(recording.hasTranscript)
+        #expect(recording.transcript?.isEmpty == false, "預設應帶逐字稿")
+
+        let (noneData, _) = try await env.request("GET", "\(base)?transcripts=none")
+        let none = try decoder.decode(SceneContextDTO.self, from: noneData)
+        let lean = try #require(none.recordings.first { $0.id == enqueued.recordingId })
+        #expect(lean.hasTranscript, "中繼資料仍要說明有逐字稿")
+        #expect(lean.transcript == nil)
+    }
+
     @Test("self 人物 onboarding：未設定 404、PUT 建立、GET 取回")
     func selfPerson() async throws {
         let env = try await TestEnvironment.start()

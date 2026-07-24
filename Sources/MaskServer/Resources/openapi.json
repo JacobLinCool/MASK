@@ -1082,6 +1082,27 @@
             "description": "場景不存在"
           }
         }
+      },
+      "put": {
+        "summary": "整組取代場景詞彙表（agent 整理後寫回；已存在的詞保留 addedAt/useCount）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "VocabularyTermDTO 陣列"
+          },
+          "404": {
+            "description": "場景不存在"
+          }
+        }
       }
     },
     "/v1/vocabulary/{termId}": {
@@ -1142,6 +1163,43 @@
           },
           "201": {
             "description": "SelfPersonDTO"
+          }
+        }
+      }
+    },
+    "/v1/collections/{id}/context": {
+      "get": {
+        "summary": "場景完整 context（給外部 agent 一次讀取：成員含別稱、詞彙表、實際 hotword prompt、錄音與逐字稿、摘要）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "transcripts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "none"
+              ],
+              "default": "full"
+            },
+            "description": "none＝略過逐字稿內容（僅中繼資料）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SceneContextDTO"
+          },
+          "404": {
+            "description": "場景不存在"
           }
         }
       }
