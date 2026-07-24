@@ -469,14 +469,12 @@ private struct SceneVocabularySection: View {
     }
 
     private func chipGrid(_ items: [CollectionVocabularyRecord], dimmed: Bool) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)],
-            alignment: .leading, spacing: 8
-        ) {
+        FlowLayout(spacing: 8) {
             ForEach(items) { term in
                 termChip(term)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(dimmed ? 0.5 : 1)
     }
 
@@ -495,6 +493,7 @@ private struct SceneVocabularySection: View {
             Text(term.term)
                 .font(.callout)
                 .lineLimit(1)
+                .fixedSize()
 
             Button {
                 Task { await remove(term) }

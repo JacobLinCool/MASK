@@ -186,4 +186,20 @@ struct HotwordVocabularyTests {
         let active = try await vocab.activeTerms(collectionId: cid, cap: 100)
         #expect(Set(active) == ["易用性評估", "京都"])
     }
+
+    @Test("deleteFinished 只清除已結束的 job，保留進行中")
+    func deleteFinishedJobs() async throws {
+        let db = try AppDatabase.inMemory()
+        let jobs = JobRepository(db)
+        try await jobs.insert(JobRecord(kind: .identify, state: .done))
+        try await jobs.insert(JobRecord(kind: .postprocess, state: .failed))
+        try await jobs.insert(JobRecord(kind: .transcribeFile, state: .canceled))
+        try await jobs.insert(JobRecord(kind: .transcribeFile, state: .transcribing))
+        try await jobs.insert(JobRecord(kind: .summarize, state: .queued))
+
+        let removed = try await jobs.deleteFinished()
+        #expect(removed == 3)
+        let remaining = try await jobs.list()
+        #expect(Set(remaining.map(\.state)) == [.transcribing, .queued])
+    }
 }

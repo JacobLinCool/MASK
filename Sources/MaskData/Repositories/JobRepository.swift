@@ -34,6 +34,16 @@ public struct JobRepository: Sendable {
         }
     }
 
+    /// 清除所有已結束（完成／失敗／取消）的 job，回傳刪除筆數。
+    @discardableResult
+    public func deleteFinished() async throws -> Int {
+        try await db.writer.write { database in
+            try JobRecord
+                .filter(["done", "failed", "canceled"].contains(Column("state")))
+                .deleteAll(database)
+        }
+    }
+
     public func updateState(
         id: String,
         state: JobRecord.State,

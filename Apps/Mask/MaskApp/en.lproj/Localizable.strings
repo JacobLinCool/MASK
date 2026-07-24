@@ -196,6 +196,8 @@
 
 /* Jobs */
 "尚無任務" = "No Jobs Yet";
+"清除已完成" = "Clear Finished";
+"清除所有已完成、失敗與取消的任務" = "Clear all finished, failed, and canceled jobs";
 "轉錄" = "Transcription";
 "語者辨識" = "Speaker Identification";
 "匯出" = "Export";

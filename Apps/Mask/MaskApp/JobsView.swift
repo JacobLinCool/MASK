@@ -68,6 +68,21 @@ struct JobsView: View {
             }
         }
         .navigationTitle("任務")
+        .toolbar {
+            if jobs.contains(where: { $0.state.isTerminal }) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task {
+                            _ = try? await model.services.jobs.deleteFinished()
+                            await reload()
+                        }
+                    } label: {
+                        Label("清除已完成", systemImage: "trash")
+                    }
+                    .help("清除所有已完成、失敗與取消的任務")
+                }
+            }
+        }
         .task { await reload() }
         .onChange(of: model.activeJobs.count) {
             Task { await reload() }
