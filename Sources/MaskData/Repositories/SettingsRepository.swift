@@ -11,6 +11,7 @@ public struct SettingsRepository: Sendable {
         public static let engineIdleUnloadMinutes = "engine.idleUnloadMinutes"
         public static let postprocessDefaultChain = "postprocess.defaultChain"
         public static let summaryProvider = "summary.provider"
+        public static let onboardingCompleted = "onboarding.completed"
     }
 
     private let db: AppDatabase

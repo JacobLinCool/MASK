@@ -136,6 +136,9 @@ struct RootView: View {
             },
             message: { Text(model.initError ?? "") }
         )
+        .sheet(isPresented: $model.showOnboarding) {
+            OnboardingView()
+        }
     }
 }
 

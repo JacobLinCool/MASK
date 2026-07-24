@@ -35,6 +35,37 @@ struct MockEngine: TranscriptionEngine {
     }
 }
 
+/// 假引擎：記下收到的 `options.prompt`，用來驗證 orchestrator 有把場景 hotword 注入。
+final class PromptCapturingEngine: TranscriptionEngine, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _prompt: String?
+
+    var capturedPrompt: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return _prompt
+    }
+
+    func transcribe(
+        audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+    ) -> AsyncThrowingStream<EngineEvent, Error> {
+        lock.lock()
+        _prompt = options.prompt
+        lock.unlock()
+        return AsyncThrowingStream { continuation in
+            let segments = [
+                MossSegment(start: 0.0, end: 1.0, speakerLabel: "S01", text: "測試")
+            ]
+            continuation.yield(
+                .finished(
+                    TranscriptionResult(
+                        segments: segments, fullText: "測試", language: "zh",
+                        stats: EngineStats(totalTokens: 1))))
+            continuation.finish()
+        }
+    }
+}
+
 @Suite("JobOrchestrator")
 struct JobOrchestratorTests {
 
@@ -157,5 +188,65 @@ struct JobOrchestratorTests {
             _ = try await services.orchestrator.enqueueTranscription(
                 fileURL: temp.appendingPathComponent("ghost.wav"))
         }
+    }
+
+    @Test("場景 hotword 詞彙表被注入到 engine 的 options.prompt")
+    func hotwordInjection() async throws {
+        let engine = PromptCapturingEngine()
+        let (services, temp) = try makeEnvironment(engine: engine)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let scene = CollectionRecord(name: "工作")
+        try await services.collections.insert(scene)
+        try await services.vocabulary.add(collectionId: scene.id, term: "易用性評估")
+        try await services.vocabulary.add(collectionId: scene.id, term: "京都", pinned: true)
+
+        let source = temp.appendingPathComponent("input.wav")
+        try makeTestWav(at: source, seconds: 1.0)
+
+        let stream = await services.events.subscribe()
+        let (jobId, _) = try await services.orchestrator.enqueueTranscription(
+            fileURL: source, title: "測試", collectionId: scene.id)
+        loop: for await event in stream {
+            guard event.jobId == jobId else { continue }
+            switch event {
+            case .completed: break loop
+            case .failed(_, let message):
+                Issue.record("不應失敗：\(message)")
+                break loop
+            default: continue
+            }
+        }
+
+        let prompt = try #require(engine.capturedPrompt, "orchestrator 應把 hotword prompt 注入")
+        #expect(prompt.contains("Hotwords:"))
+        #expect(prompt.contains("易用性評估"))
+        #expect(prompt.contains("京都"))
+    }
+
+    @Test("沒有詞彙的場景 → 不注入 prompt（維持模型預設）")
+    func noHotwordNoPrompt() async throws {
+        let engine = PromptCapturingEngine()
+        let (services, temp) = try makeEnvironment(engine: engine)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let source = temp.appendingPathComponent("input.wav")
+        try makeTestWav(at: source, seconds: 1.0)
+
+        let stream = await services.events.subscribe()
+        let (jobId, _) = try await services.orchestrator.enqueueTranscription(
+            fileURL: source, title: "測試")
+        loop: for await event in stream {
+            guard event.jobId == jobId else { continue }
+            switch event {
+            case .completed: break loop
+            case .failed(_, let message):
+                Issue.record("不應失敗：\(message)")
+                break loop
+            default: continue
+            }
+        }
+
+        #expect(engine.capturedPrompt == nil)
     }
 }

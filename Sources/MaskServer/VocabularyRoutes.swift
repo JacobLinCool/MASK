@@ -96,18 +96,10 @@ extension MaskHTTPServer {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
 
-            if var existing = try await services.persons.selfPerson() {
-                existing.name = name
-                existing.aliases = aliases
-                try await services.persons.update(existing)
-                return Self.json(
-                    SelfPersonDTO(id: existing.id, name: existing.name, aliases: existing.aliases))
-            }
-            let me = PersonRecord(name: name, aliases: aliases, isSelf: true)
-            try await services.persons.insert(me)
+            let (me, created) = try await services.persons.upsertSelf(name: name, aliases: aliases)
             return Self.json(
                 SelfPersonDTO(id: me.id, name: me.name, aliases: me.aliases),
-                status: .created)
+                status: created ? .created : .ok)
         }
     }
 }

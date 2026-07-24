@@ -41,6 +41,8 @@ final class AppModel {
     var recordings: [RecordingRecord] = []
     var sidebarSelection: SidebarSelection?
     var initError: String?
+    /// 首次啟動 onboarding（收集名字＋別稱 → self 人物，種進 hotword）
+    var showOnboarding = false
     /// 摘要抽屜開闔（放 AppModel 讓 RootView 能協調側欄收合）
     var summaryVisible = false
     var summaryProvider: SummaryProvider = .local
@@ -108,6 +110,11 @@ final class AppModel {
             _ = try? await self.services.collections.ensureDefaultScene()
             await self.reloadPersons()
             await self.loadSummaryProvider()
+            // 首次啟動：還沒跑過 onboarding 就跳出快速設定（種下使用者名字/別稱當 hotword）
+            let onboarded =
+                (try? await self.services.settings.get(
+                    SettingsRepository.Key.onboardingCompleted)) == "1"
+            if !onboarded { self.showOnboarding = true }
             // 清掉過去刪除洩漏的孤兒音訊/peaks 檔
             try? await self.services.cleanupOrphanFiles()
         }
@@ -194,6 +201,28 @@ final class AppModel {
 
     func reloadPersons() async {
         persons = (try? await services.persons.list()) ?? []
+    }
+
+    // MARK: Onboarding
+
+    /// 建立/更新「我」這個人物（名字＋別稱，會成為每段錄音預設的 hotword），並標記 onboarding 完成。
+    func completeOnboarding(name: String, aliases: [String]) async {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAliases =
+            aliases
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !cleanName.isEmpty {
+            _ = try? await services.persons.upsertSelf(name: cleanName, aliases: cleanAliases)
+            try? await services.identity.ensurePersonColors()
+            await reloadPersons()
+        }
+        try? await services.settings.set(SettingsRepository.Key.onboardingCompleted, "1")
+    }
+
+    /// 略過 onboarding：只記下已完成，不建立人物。
+    func skipOnboarding() async {
+        try? await services.settings.set(SettingsRepository.Key.onboardingCompleted, "1")
     }
 
     func speakers(for recordingId: String, refresh: Bool = false) async -> [SpeakerClusterRecord] {

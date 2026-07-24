@@ -43,6 +43,27 @@ public struct PersonRepository: Sendable {
         }
     }
 
+    /// Creates or updates the single "self" (me) person. Returns whether it was newly created.
+    @discardableResult
+    public func upsertSelf(
+        name: String, aliases: [String]
+    ) async throws -> (person: PersonRecord, created: Bool) {
+        try await db.writer.write { database in
+            if var existing = try PersonRecord
+                .filter(Column("isSelf") == true && Column("archivedAt") == nil)
+                .fetchOne(database)
+            {
+                existing.name = name
+                existing.aliases = aliases
+                try existing.update(database)
+                return (existing, false)
+            }
+            let me = PersonRecord(name: name, aliases: aliases, isSelf: true)
+            try me.insert(database)
+            return (me, true)
+        }
+    }
+
     /// 場景「預先加入」的人物（collection_members 表；成員主體是衍生的，見 appearing）。
     public func members(ofCollection collectionId: String) async throws -> [PersonRecord] {
         try await db.reader.read { database in

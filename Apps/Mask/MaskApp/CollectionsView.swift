@@ -2,6 +2,11 @@ import MaskCore
 import MaskData
 import SwiftUI
 
+/// 預設場景顯示為在地化名稱（DB 存的是 "Personal"）；一般場景顯示使用者取的名字。
+func sceneDisplayName(_ scene: CollectionRecord) -> String {
+    scene.isDefault ? String(localized: "預設場景") : scene.name
+}
+
 /// 場景管理。場景＝反覆發生的情境（每週會議、某門課、Podcast 系列）：
 /// 場景擁有錄音；成員（人物）從錄音自動長出來，也可預先加入。
 /// 辨識時候選＝衍生成員∪預加成員，空場景 fallback 全部人物。
@@ -26,7 +31,14 @@ struct CollectionsView: View {
                     List(selection: $selectedId) {
                         ForEach(scenes) { scene in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(scene.name)
+                                HStack(spacing: 5) {
+                                    if scene.isDefault {
+                                        Image(systemName: "star.fill")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tint)
+                                    }
+                                    Text(sceneDisplayName(scene))
+                                }
                                 Text("\(recordingCount(scene.id)) 段錄音")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -86,7 +98,9 @@ struct CollectionsView: View {
     }
 
     private func reload() async {
-        scenes = (try? await model.services.collections.list()) ?? []
+        let all = (try? await model.services.collections.list()) ?? []
+        // 預設場景永遠排最前
+        scenes = all.sorted { ($0.isDefault ? 0 : 1, $0.name) < ($1.isDefault ? 0 : 1, $1.name) }
         await model.reloadRecordings()
         await model.reloadPersons()
     }
@@ -126,6 +140,9 @@ private struct SceneDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 membersSection
+                Divider()
+                SceneVocabularySection(sceneId: scene.id)
+                Divider()
                 recordingsSection
             }
             .padding(16)
@@ -164,8 +181,14 @@ private struct SceneDetailView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(scene.name)
+                Text(sceneDisplayName(scene))
                     .font(.title2.bold())
+                if scene.isDefault {
+                    Text("所有未歸入其他場景的錄音都屬於這裡。這裡的詞彙表對每段錄音都生效。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(
                     "\(recordings.count) 段錄音・\(TranscriptExporter.clockTime(recordings.reduce(0) { $0 + $1.durationSeconds }))"
                 )
@@ -173,19 +196,22 @@ private struct SceneDetailView: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            Button {
-                renameText = scene.name
-                renaming = true
-            } label: {
-                Image(systemName: "pencil")
+            // 預設場景不可重新命名/刪除
+            if !scene.isDefault {
+                Button {
+                    renameText = scene.name
+                    renaming = true
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .help("重新命名")
+                Button(role: .destructive) {
+                    confirmingDelete = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help("刪除場景（錄音與人物保留）")
             }
-            .help("重新命名")
-            Button(role: .destructive) {
-                confirmingDelete = true
-            } label: {
-                Image(systemName: "trash")
-            }
-            .help("刪除場景（錄音與人物保留）")
         }
         .buttonStyle(.borderless)
     }
@@ -377,5 +403,136 @@ private struct SceneDetailView: View {
         try? await model.services.recordings.update(updated)
         await model.reloadRecordings()
         await reloadDetail()
+    }
+}
+
+// MARK: - 場景詞彙表（hotword）
+
+/// 每個場景的 hotword 詞彙表。可放無限筆，但只有「啟用集」（釘選的＋最新的，補到上限）
+/// 會餵給模型；超出的保留但變灰，需要時可釘選拉回啟用集。
+private struct SceneVocabularySection: View {
+    @Environment(AppModel.self) private var model
+    let sceneId: String
+
+    @State private var terms: [CollectionVocabularyRecord] = []
+    @State private var newTerm = ""
+
+    private var split:
+        (active: [CollectionVocabularyRecord], overflow: [CollectionVocabularyRecord])
+    {
+        VocabularyActiveSet.split(terms)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("詞彙表")
+                    .font(.headline)
+                Text("辨識提示（hotword）")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("啟用 \(split.active.count) / \(VocabularyActiveSet.defaultCap)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Text("加入常出現的名字、術語、產品名——轉錄時餵給模型，讓它拼對這些字。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                TextField("新增詞彙（例如：易用性評估）", text: $newTerm)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await add() } }
+                Button("加入") { Task { await add() } }
+                    .disabled(newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if terms.isEmpty {
+                Text("還沒有詞彙——加入的名字/術語會在下次轉錄時生效")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                chipGrid(split.active, dimmed: false)
+                if !split.overflow.isEmpty {
+                    Text("超出啟用上限——目前不會餵給模型，需要時可釘選拉回")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                    chipGrid(split.overflow, dimmed: true)
+                }
+            }
+        }
+        .task(id: sceneId) { await reload() }
+    }
+
+    private func chipGrid(_ items: [CollectionVocabularyRecord], dimmed: Bool) -> some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)],
+            alignment: .leading, spacing: 8
+        ) {
+            ForEach(items) { term in
+                termChip(term)
+            }
+        }
+        .opacity(dimmed ? 0.5 : 1)
+    }
+
+    private func termChip(_ term: CollectionVocabularyRecord) -> some View {
+        HStack(spacing: 5) {
+            Button {
+                Task { await togglePin(term) }
+            } label: {
+                Image(systemName: term.pinned ? "pin.fill" : "pin")
+                    .font(.caption2)
+                    .foregroundStyle(term.pinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            }
+            .buttonStyle(.plain)
+            .help(term.pinned ? "取消釘選" : "釘選（永遠啟用）")
+
+            Text(term.term)
+                .font(.callout)
+                .lineLimit(1)
+
+            Button {
+                Task { await remove(term) }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("刪除")
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(
+            (term.pinned ? AnyShapeStyle(.tint.opacity(0.14)) : AnyShapeStyle(.quaternary.opacity(0.5))),
+            in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    // MARK: 操作
+
+    private func reload() async {
+        terms = (try? await model.services.vocabulary.list(collectionId: sceneId)) ?? []
+    }
+
+    private func add() async {
+        let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = try? await model.services.vocabulary.add(collectionId: sceneId, term: trimmed)
+        newTerm = ""
+        await reload()
+    }
+
+    private func togglePin(_ term: CollectionVocabularyRecord) async {
+        try? await model.services.vocabulary.setPinned(id: term.id, pinned: !term.pinned)
+        await reload()
+    }
+
+    private func remove(_ term: CollectionVocabularyRecord) async {
+        try? await model.services.vocabulary.delete(id: term.id)
+        await reload()
     }
 }

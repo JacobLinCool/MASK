@@ -297,3 +297,32 @@
 "無法建立擷取裝置（%d）" = "Could not create the capture device (%d).";
 "無法建立音訊 IO（%d）" = "Could not create audio I/O (%d).";
 "擷取裝置啟動失敗（%d）" = "The capture device failed to start (%d).";
+
+/* Onboarding */
+"歡迎使用 MASK" = "Welcome to MASK";
+"MASK 在本機把錄音轉成逐字稿並辨識語者。先告訴我們你的名字和別人怎麼稱呼你——這些會成為辨識提示（hotword），讓模型一開始就把你的名字拼對。" = "MASK transcribes and diarizes your recordings entirely on your device. Tell us your name and what others call you — these become recognition hints (hotwords) so the model spells your name right from the very first recording.";
+"你的名字" = "Your Name";
+"例如：林浩前" = "e.g. Alex Chen";
+"別人可能怎麼稱呼你" = "What Others Call You";
+"別稱、綽號、英文名——這些較難拼的字最能看出效果" = "Nicknames, aliases, an English name — the harder-to-spell ones show the effect best.";
+"別稱（可留空）" = "Nickname (optional)";
+"新增別稱" = "Add Nickname";
+"略過" = "Skip";
+"下一步" = "Next";
+"設定完成！" = "All set!";
+"現在錄一段 10 秒自我介紹試試——說出你的名字，看看 MASK 是不是一次就把它拼對了。" = "Now record a 10-second intro — say your name, and see whether MASK spells it right the first time.";
+"稍後再說" = "Maybe Later";
+
+/* Scene vocabulary (hotwords) */
+"預設場景" = "Default Scene";
+"所有未歸入其他場景的錄音都屬於這裡。這裡的詞彙表對每段錄音都生效。" = "Every recording not assigned to another scene lives here. This scene's vocabulary applies to all of them.";
+"詞彙表" = "Vocabulary";
+"辨識提示（hotword）" = "Recognition hints (hotwords)";
+"啟用 %lld / %lld" = "Active %lld / %lld";
+"加入常出現的名字、術語、產品名——轉錄時餵給模型，讓它拼對這些字。" = "Add names, jargon, and product names that come up often — they are fed to the model during transcription so it spells them correctly.";
+"新增詞彙（例如：易用性評估）" = "Add a term (e.g. usability evaluation)";
+"加入" = "Add";
+"還沒有詞彙——加入的名字/術語會在下次轉錄時生效" = "No terms yet — anything you add takes effect on the next transcription.";
+"超出啟用上限——目前不會餵給模型，需要時可釘選拉回" = "Beyond the active limit — not fed to the model right now. Pin one to bring it back.";
+"取消釘選" = "Unpin";
+"釘選（永遠啟用）" = "Pin (always active)";
