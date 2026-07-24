@@ -341,6 +341,16 @@ final class AppModel {
         liveTurns = []
     }
 
+    /// 回到即時錄音頁時，若沒有進行中的 session（上一段已存檔或已放棄），恢復到初始空白狀態。
+    /// 進行中的錄音（listening/inTurn…）不受影響。
+    func resetLiveViewIfInactive() {
+        guard liveState == .idle || liveState == .done else { return }
+        liveState = .idle
+        liveTurns = []
+        liveError = nil
+        liveLevel = 0
+    }
+
     private func handleLiveEvent(_ event: LiveEvent) {
         switch event {
         case .stateChanged(let state):

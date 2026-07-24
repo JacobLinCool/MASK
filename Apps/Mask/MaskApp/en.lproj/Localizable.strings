@@ -302,7 +302,7 @@
 "歡迎使用 MASK" = "Welcome to MASK";
 "MASK 在本機把錄音轉成逐字稿並辨識語者。先告訴我們你的名字和別人怎麼稱呼你——這些會成為辨識提示（hotword），讓模型一開始就把你的名字拼對。" = "MASK transcribes and diarizes your recordings entirely on your device. Tell us your name and what others call you — these become recognition hints (hotwords) so the model spells your name right from the very first recording.";
 "你的名字" = "Your Name";
-"例如：林浩前" = "e.g. Alex Chen";
+"例如：林振可" = "e.g. Alex Chen";
 "別人可能怎麼稱呼你" = "What Others Call You";
 "別稱、綽號、英文名——這些較難拼的字最能看出效果" = "Nicknames, aliases, an English name — the harder-to-spell ones show the effect best.";
 "別稱（可留空）" = "Nickname (optional)";

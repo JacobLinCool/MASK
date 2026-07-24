@@ -4,7 +4,7 @@
 
 ## TL;DR
 
-**模型原生支援，且實測有效。** MOSS-Transcribe-Diarize 是 audio-LLM，指令是 prompt 的一部分；官方文件提供 hotword recipe（在預設 prompt 後接「热词提示：…」／`Hotwords: …`）。實測：hotword 能修正專有名詞（「珍珠汉神户」→「京都和神户」）與人名（「吕浩乾」→「吕浩前」），不在音檔中的 hotword **零幻覺注入**，時間戳與語者標籤格式不受影響。唯一的整合障礙在 mlx-audio-swift：MASK 使用的串流 API `generateStream` 把 `prompt: nil` 寫死，需要一個約 5 行的上游 PR（或暫時 fork）把 prompt 傳下去。
+**模型原生支援，且實測有效。** MOSS-Transcribe-Diarize 是 audio-LLM，指令是 prompt 的一部分；官方文件提供 hotword recipe（在預設 prompt 後接「热词提示：…」／`Hotwords: …`）。實測：hotword 能修正專有名詞（「珍珠汉神户」→「京都和神户」）與人名（「吕浩乾」→「吕振可」），不在音檔中的 hotword **零幻覺注入**，時間戳與語者標籤格式不受影響。唯一的整合障礙在 mlx-audio-swift：MASK 使用的串流 API `generateStream` 把 `prompt: nil` 寫死，需要一個約 5 行的上游 PR（或暫時 fork）把 prompt 傳下去。
 
 ## 模型層事實（上游文件）
 
@@ -31,9 +31,9 @@
 |---|------|------|
 | 1 | `G_204_kobe.wav` baseline | 重現錯誤：「去了日本的**珍珠汉神户**」 |
 | 2 | 同片 + 中文 prompt「热词提示：京都, 神户」 | **修正**：「去了日本的**京都和神户**」；時間戳／語者不變，且把原本黏在一起的兩句正確斷開 |
-| 3 | 同片 + **無關** hotword（量子力学、台积电、呂浩前） | 輸出與 baseline 逐字相同——**不會幻覺注入**，也不會亂改別的字 |
+| 3 | 同片 + **無關** hotword（量子力学、台积电、呂振可） | 輸出與 baseline 逐字相同——**不會幻覺注入**，也不會亂改別的字 |
 | 4 | 同片 + 英文 prompt `Hotwords: 京都, 神户` | 同樣修正成功——**不必遷就中文 prompt** |
-| 5 | 自介段（full 100–120s）+ `Hotwords: 呂浩前` | 「我是**吕浩乾**」→「我是**吕浩前**」；模型把正體 hotword 正規化成上下文的簡體字形，只修正錯字 |
+| 5 | 自介段（full 100–120s）+ `Hotwords: 呂振可` | 「我是**吕浩乾**」→「我是**吕振可**」；模型把正體 hotword 正規化成上下文的簡體字形，只修正錯字 |
 | 6 | `G_204` + 純語意 context（「受訪者上週去日本關西（京阪神）自由行」，無逐字 hotword） | **幾乎無效**：「珍珠汉神户」→「珍珠和神户」仍錯——**逐字 hotword 才是有效機制**，背景描述不可靠 |
 
 另外對 3 分鐘中段片段餵 10 個 hotword（混合在場與不在場詞彙）：全程零注入；在場的「国泰」不會被過度展開成 hotword 給的「國泰航空」。

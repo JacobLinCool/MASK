@@ -44,7 +44,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("你的名字")
                     .font(.headline)
-                TextField("例如：林浩前", text: $name)
+                TextField("例如：林振可", text: $name)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(advanceIfPossible)
             }

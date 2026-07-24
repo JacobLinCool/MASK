@@ -433,10 +433,10 @@ struct VocabularyAPITests {
         #expect(missing.statusCode == 404)
 
         let (putData, putResp) = try await env.request(
-            "PUT", "v1/self", body: try json(["name": "浩前", "aliases": ["小前", "阿前"]]))
+            "PUT", "v1/self", body: try json(["name": "振可", "aliases": ["小前", "阿前"]]))
         #expect(putResp.statusCode == 201)
         let created = try JSONDecoder().decode(SelfPersonDTO.self, from: putData)
-        #expect(created.name == "浩前")
+        #expect(created.name == "振可")
         #expect(created.aliases == ["小前", "阿前"])
 
         let (getData, getResp) = try await env.request("GET", "v1/self")
@@ -447,7 +447,7 @@ struct VocabularyAPITests {
 
         // 再次 PUT 應更新同一個（不新建）
         let (upData, upResp) = try await env.request(
-            "PUT", "v1/self", body: try json(["name": "浩前", "aliases": ["阿前仔"]]))
+            "PUT", "v1/self", body: try json(["name": "振可", "aliases": ["阿前仔"]]))
         #expect(upResp.statusCode == 200)
         let updated = try JSONDecoder().decode(SelfPersonDTO.self, from: upData)
         #expect(updated.id == created.id, "self 唯一，PUT 為 upsert")

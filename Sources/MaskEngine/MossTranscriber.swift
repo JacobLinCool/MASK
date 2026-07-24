@@ -72,7 +72,7 @@ public actor MossTranscriber {
     /// 即時模式：直接轉錄一段 in-memory 樣本（單一 turn，數秒～兩分鐘）。
     /// 回傳的 segments 時間已加上 offsetSeconds（session 絕對時間）。
     public func transcribeSamples(
-        _ samples: [Float], offsetSeconds: Double
+        _ samples: [Float], offsetSeconds: Double, prompt: String? = nil
     ) async throws -> [MossSegment] {
         let seconds = Double(samples.count) / 16000.0
         let result = try await transcribeSingleContextSamples(
@@ -81,7 +81,8 @@ public actor MossTranscriber {
             options: TranscriptionOptions(
                 maxTokens: min(
                     max(Int(seconds / 60.0 * 500.0) + 512, 1024),
-                    8192)))
+                    8192),
+                prompt: prompt))
         return result.segments
     }
 

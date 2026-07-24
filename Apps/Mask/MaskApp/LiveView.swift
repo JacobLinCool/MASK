@@ -39,6 +39,8 @@ struct LiveView: View {
         }
         .navigationTitle("即時錄音")
         .task {
+            // 上一段已存檔/放棄後回到此頁 → 恢復初始狀態（進行中的錄音不受影響）
+            model.resetLiveViewIfInactive()
             scenes = (try? await model.services.collections.list()) ?? []
         }
     }

@@ -132,7 +132,7 @@ struct HotwordVocabularyTests {
         let db = try AppDatabase.inMemory()
         let persons = PersonRepository(db)
         let me = PersonRecord(
-            name: "浩前", aliases: ["小前", "阿前"], isSelf: true)
+            name: "振可", aliases: ["小前", "阿前"], isSelf: true)
         try await persons.insert(me)
         let fetched = try #require(try await persons.fetch(id: me.id))
         #expect(fetched.aliases == ["小前", "阿前"])

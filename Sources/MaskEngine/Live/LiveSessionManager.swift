@@ -25,6 +25,9 @@ public actor LiveSessionManager: LiveSessionControlling {
 
     private var sessionId: String?
     private var collectionId: String?
+    /// 此 session 的 hotword prompt（依場景詞彙表＋成員組出；nil 場景＝預設場景）。
+    /// session 開始時組一次，每個 turn 轉錄都帶上。
+    private var hotwordPrompt: String?
     private var state: LiveSessionState = .idle
     /// 此 session 的後處理 chain（settings 預設）；快速步驟即時套用在 turn 顯示。
     private var sessionChain: [String] = []
@@ -71,6 +74,9 @@ public actor LiveSessionManager: LiveSessionControlling {
         }
         setState(.preparingModels)
         self.collectionId = collectionId
+        // 依場景（nil＝預設場景）組 hotword prompt，即時逐 turn 轉錄都帶上。
+        hotwordPrompt = try? await HotwordPromptBuilder(database: services.database)
+            .prompt(forCollection: collectionId)
 
         let rawChain = try? await services.settings.get(
             SettingsRepository.Key.postprocessDefaultChain)
@@ -260,7 +266,7 @@ public actor LiveSessionManager: LiveSessionControlling {
 
         do {
             let segments = try await transcriber.transcribeSamples(
-                samples, offsetSeconds: startSeconds)
+                samples, offsetSeconds: startSeconds, prompt: hotwordPrompt)
 
             // 顯示層即時套用快速後處理（原文保留給存檔）
             var display = segments
@@ -397,6 +403,7 @@ public actor LiveSessionManager: LiveSessionControlling {
         subscribers.removeAll()
         sessionId = nil
         collectionId = nil
+        hotwordPrompt = nil
         allSamples = []
         pending = []
         preRoll = []

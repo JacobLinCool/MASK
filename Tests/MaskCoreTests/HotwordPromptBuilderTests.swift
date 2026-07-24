@@ -24,12 +24,12 @@ struct HotwordPromptBuilderTests {
     func defaultSceneUsesSelfPerson() async throws {
         let db = try await makeDB()
         try await PersonRepository(db).insert(
-            PersonRecord(name: "浩前", aliases: ["小前", "阿前"], isSelf: true))
+            PersonRecord(name: "振可", aliases: ["小前", "阿前"], isSelf: true))
         let builder = HotwordPromptBuilder(database: db)
         let prompt = try #require(try await builder.prompt(forCollection: nil))
         #expect(prompt.hasPrefix(HotwordPromptBuilder.instruction))
         #expect(prompt.contains("Hotwords: "))
-        for term in ["浩前", "小前", "阿前"] {
+        for term in ["振可", "小前", "阿前"] {
             #expect(prompt.contains(term))
         }
     }

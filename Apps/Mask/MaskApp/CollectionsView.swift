@@ -68,7 +68,8 @@ struct CollectionsView: View {
                     newName = ""
                     creating = true
                 } label: {
-                    Label("新增場景", systemImage: "plus")
+                    // 場景專屬圖示，與工具列上「轉錄音訊檔」的通用加號區隔
+                    Label("新增場景", systemImage: "rectangle.stack.badge.plus")
                 }
             }
         }
