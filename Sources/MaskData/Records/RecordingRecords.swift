@@ -112,6 +112,11 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
     public var localSpeakerLabel: String?
     public var clusterId: String?
     public var clusterAssignedBy: AssignedBy
+    /// 系統認為這句可能其實屬於另一個 cluster。與 `clusterId` 分開存：提案不動現行指派，
+    /// 接受後才寫入 `clusterId` 並轉為 `.manual`。nil＝無提案。
+    public var suggestedClusterId: String?
+    /// 提案的把握度（0–1），供 UI 分級呈現。
+    public var suggestionConfidence: Double?
 
     public enum AssignedBy: String, Codable, Sendable {
         case auto
@@ -121,6 +126,12 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
     /// 顯示優先序：edited > processed > raw
     public var displayText: String {
         textEdited ?? textProcessed ?? textRaw
+    }
+
+    /// 有未處理的語者提案（且與現行指派不同）。
+    public var hasOpenSuggestion: Bool {
+        guard let suggestedClusterId else { return false }
+        return suggestedClusterId != clusterId && clusterAssignedBy != .manual
     }
 
     public init(
@@ -136,7 +147,9 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
         chunkIndex: Int = 0,
         localSpeakerLabel: String? = nil,
         clusterId: String? = nil,
-        clusterAssignedBy: AssignedBy = .auto
+        clusterAssignedBy: AssignedBy = .auto,
+        suggestedClusterId: String? = nil,
+        suggestionConfidence: Double? = nil
     ) {
         self.id = id
         self.transcriptId = transcriptId
@@ -151,5 +164,7 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
         self.localSpeakerLabel = localSpeakerLabel
         self.clusterId = clusterId
         self.clusterAssignedBy = clusterAssignedBy
+        self.suggestedClusterId = suggestedClusterId
+        self.suggestionConfidence = suggestionConfidence
     }
 }

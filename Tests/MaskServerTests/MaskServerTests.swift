@@ -527,6 +527,80 @@ struct VocabularyAPITests {
         #expect(lean.transcript == nil)
     }
 
+    @Test("人工編修 API：改語者／改名／新增語者／改時間")
+    func manualEditAPI() async throws {
+        let env = try await TestEnvironment.start()
+        defer { Task { await env.cleanup() } }
+
+        // 轉錄一段（mock 引擎產出 2 段、2 個 local label）
+        let wav = env.temp.appendingPathComponent("edit.wav")
+        try makeServerTestWav(at: wav)
+        struct Req: Codable {
+            var path: String
+            var chain: [String]
+        }
+        let (enqData, _) = try await env.request(
+            "POST", "v1/transcriptions",
+            body: try JSONEncoder().encode(Req(path: wav.path, chain: [])))
+        let enq = try JSONDecoder().decode(EnqueuedDTO.self, from: enqData)
+        for _ in 0..<100 {
+            let (jobData, _) = try await env.request("GET", "v1/jobs/\(enq.jobId)")
+            let d = JSONDecoder()
+            d.dateDecodingStrategy = .iso8601
+            if try d.decode(JobDTO.self, from: jobData).state == "done" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        // 人工新增語者
+        let (newData, newResp) = try await env.request(
+            "POST", "v1/recordings/\(enq.recordingId)/speakers",
+            body: try json(["label": "旁聽者"]))
+        #expect(newResp.statusCode == 201)
+        let created = try JSONDecoder().decode(SpeakerClusterDTO.self, from: newData)
+        #expect(created.label == "旁聽者")
+
+        // 改某一句的語者
+        let (segData, _) = try await env.request(
+            "GET", "v1/recordings/\(enq.recordingId)/segments")
+        let segments = try JSONDecoder().decode([SegmentDTO].self, from: segData)
+        let first = try #require(segments.first)
+        #expect(!first.speakerManual)
+
+        let (movedData, movedResp) = try await env.request(
+            "PUT", "v1/segments/\(first.id)/speaker",
+            body: try json(["clusterId": created.id]))
+        #expect(movedResp.statusCode == 200)
+        let moved = try JSONDecoder().decode(SegmentDTO.self, from: movedData)
+        #expect(moved.clusterId == created.id)
+        #expect(moved.speakerManual, "改過的句子必須標為人工")
+
+        // 改名（並還原）
+        let (renamedData, renameResp) = try await env.request(
+            "PATCH", "v1/speakers/\(created.id)", body: try json(["label": "訪客"]))
+        #expect(renameResp.statusCode == 200)
+        #expect(try JSONDecoder().decode(SpeakerClusterDTO.self, from: renamedData).label == "訪客")
+
+        // 改時間邊界
+        let (timedData, timedResp) = try await env.request(
+            "PUT", "v1/segments/\(first.id)/timing",
+            body: try json(["startTime": 0.5, "endTime": 2.25]))
+        #expect(timedResp.statusCode == 200)
+        let timed = try JSONDecoder().decode(SegmentDTO.self, from: timedData)
+        #expect(timed.start == 0.5)
+        #expect(timed.end == 2.25)
+
+        // 無效時間要被擋
+        let (_, badResp) = try await env.request(
+            "PUT", "v1/segments/\(first.id)/timing",
+            body: try json(["startTime": 5.0, "endTime": 1.0]))
+        #expect(badResp.statusCode >= 400)
+
+        // 解除指派
+        let (clearedData, _) = try await env.request(
+            "PUT", "v1/segments/\(first.id)/speaker", body: try json([:] as [String: String]))
+        #expect(try JSONDecoder().decode(SegmentDTO.self, from: clearedData).clusterId == nil)
+    }
+
     @Test("self 人物 onboarding：未設定 404、PUT 建立、GET 取回")
     func selfPerson() async throws {
         let env = try await TestEnvironment.start()

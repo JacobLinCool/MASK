@@ -7,6 +7,8 @@ public enum MaskError: Error, LocalizedError, Sendable {
     case speakerAnalysisFailed(String)
     case jobNotFound(String)
     case liveSession(String)
+    case notFound(String)
+    case invalidInput(String)
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +24,10 @@ public enum MaskError: Error, LocalizedError, Sendable {
             return String(localized: "找不到任務：\(id)")
         case .liveSession(let message):
             return String(localized: "即時錄音：\(message)")
+        case .notFound(let what):
+            return String(localized: "找不到：\(what)")
+        case .invalidInput(let reason):
+            return String(localized: "輸入無效：\(reason)")
         }
     }
 }

@@ -328,3 +328,20 @@
 "超出啟用上限——目前不會餵給模型，需要時可釘選拉回" = "Beyond the active limit — not fed to the model right now. Pin one to bring it back.";
 "取消釘選" = "Unpin";
 "釘選（永遠啟用）" = "Pin (always active)";
+
+/* Manual speaker editing */
+"改為語者" = "Change Speaker";
+"新增語者…" = "New Speaker…";
+"解除指派" = "Remove Assignment";
+"採用建議：%@" = "Use Suggestion: %@";
+"維持目前語者" = "Keep Current Speaker";
+"新增語者" = "New Speaker";
+"語者名稱（例如：訪客）" = "Speaker name (e.g. Guest)";
+"建立並指派" = "Create & Assign";
+"模型漏掉某位語者時可手動新增，並把這句話指派給他。" = "If the model missed a speaker, add one here and assign this line to them.";
+"替語者改名" = "Rename Speaker";
+"替語者改名…" = "Rename Speaker…";
+"還原自動標籤" = "Restore Automatic Label";
+"改名只影響顯示，重跑辨識不會覆寫。" = "Renaming only affects display; re-running identification will not overwrite it.";
+"語者由人工指定，重跑辨識不會改動" = "Speaker set manually; re-running identification will not change it.";
+"系統建議改成其他語者——右鍵可採用或維持" = "The system suggests a different speaker — right-click to accept or keep.";

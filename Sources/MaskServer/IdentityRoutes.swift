@@ -16,7 +16,7 @@ struct SpeakerClusterDTO: Codable {
 
     init(_ record: SpeakerClusterRecord, personName: String?) {
         id = record.id
-        label = record.displayLabel
+        label = record.effectiveLabel
         totalSeconds = record.totalSeconds
         personId = record.personId
         self.personName = personName
@@ -105,6 +105,73 @@ extension MaskHTTPServer {
             let clusterId = try Self.param(request, "clusterId")
             try await services.identity.unassign(clusterId: clusterId)
             return HTTPResponse(statusCode: .noContent)
+        }
+
+        // MARK: 人工編修（每一項自動結果都要能被覆寫）
+
+        /// 人工替語者改名；label 省略或空字串＝還原成自動標籤。
+        await add(server, "PATCH /v1/speakers/:clusterId") { [services] request in
+            let clusterId = try Self.param(request, "clusterId")
+            struct RenameDTO: Codable { var label: String? }
+            let body = try await Self.decode(RenameDTO.self, from: request)
+            try await services.renameSpeaker(clusterId: clusterId, label: body.label)
+            guard let cluster = try await services.speakers.fetchCluster(id: clusterId) else {
+                throw APIError.notFound("cluster \(clusterId)")
+            }
+            let personName = try await services.persons.fetch(id: cluster.personId ?? "")?.name
+            return Self.json(SpeakerClusterDTO(cluster, personName: personName))
+        }
+
+        /// 模型漏掉某位語者時人工新增，之後可把句子搬進來。
+        await add(server, "POST /v1/recordings/:id/speakers") { [services] request in
+            let recordingId = try Self.param(request, "id")
+            struct CreateDTO: Codable { var label: String }
+            let body = try await Self.decode(CreateDTO.self, from: request)
+            let cluster = try await services.addSpeaker(
+                recordingId: recordingId, label: body.label)
+            return Self.json(SpeakerClusterDTO(cluster, personName: nil), status: .created)
+        }
+
+        /// 改單一句子的語者。clusterId 省略／null＝解除指派。
+        await add(server, "PUT /v1/segments/:id/speaker") { [services] request in
+            let segmentId = try Self.param(request, "id")
+            struct SpeakerDTO: Codable { var clusterId: String? }
+            let body = try await Self.decode(SpeakerDTO.self, from: request)
+            try await services.setSegmentSpeaker(
+                segmentId: segmentId, clusterId: body.clusterId)
+            guard let updated = try await services.transcripts.fetchSegment(id: segmentId) else {
+                throw APIError.notFound("segment \(segmentId)")
+            }
+            return Self.json(SegmentDTO(updated))
+        }
+
+        /// 接受／駁回系統對某句語者的提案；兩者都會把該句鎖成人工結果。
+        await add(server, "POST /v1/segments/:id/speaker/suggestion") { [services] request in
+            let segmentId = try Self.param(request, "id")
+            struct ResolveDTO: Codable { var accept: Bool }
+            let body = try await Self.decode(ResolveDTO.self, from: request)
+            try await services.resolveSegmentSuggestion(
+                segmentId: segmentId, accept: body.accept)
+            guard let updated = try await services.transcripts.fetchSegment(id: segmentId) else {
+                throw APIError.notFound("segment \(segmentId)")
+            }
+            return Self.json(SegmentDTO(updated))
+        }
+
+        /// 人工修正片段時間邊界。
+        await add(server, "PUT /v1/segments/:id/timing") { [services] request in
+            let segmentId = try Self.param(request, "id")
+            struct TimingDTO: Codable {
+                var startTime: Double
+                var endTime: Double
+            }
+            let body = try await Self.decode(TimingDTO.self, from: request)
+            try await services.setSegmentTiming(
+                segmentId: segmentId, startTime: body.startTime, endTime: body.endTime)
+            guard let updated = try await services.transcripts.fetchSegment(id: segmentId) else {
+                throw APIError.notFound("segment \(segmentId)")
+            }
+            return Self.json(SegmentDTO(updated))
         }
         await add(server, "POST /v1/recordings/:id/identify") { [services] request in
             let id = try Self.param(request, "id")

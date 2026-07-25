@@ -14,6 +14,12 @@ struct RecordingDetailView: View {
     @State private var editingSegment: SegmentRecord?
     @State private var namingCluster: SpeakerClusterRecord?
     @State private var newPersonName = ""
+    /// 人工新增語者：非 nil 時跳出命名對話框，建立後把這句搬進新語者
+    @State private var newSpeakerForSegment: SegmentRecord?
+    @State private var newSpeakerName = ""
+    /// 人工替語者改名
+    @State private var renamingCluster: SpeakerClusterRecord?
+    @State private var renameLabel = ""
     @State private var confirmingDelete = false
     @State private var confirmingRetranscribe = false
     /// 使用者手動切換的泳道模式；nil＝依標注進度自動選。
@@ -76,6 +82,57 @@ struct RecordingDetailView: View {
         } message: {
             Text("此語者的聲紋會記錄到新人物，之後的錄音可自動辨識。")
         }
+        .alert("新增語者", isPresented: newSpeakerBinding) {
+            TextField("語者名稱（例如：訪客）", text: $newSpeakerName)
+            Button("取消", role: .cancel) { newSpeakerForSegment = nil }
+            Button("建立並指派") {
+                if let segment = newSpeakerForSegment,
+                    !newSpeakerName.trimmingCharacters(in: .whitespaces).isEmpty
+                {
+                    let name = newSpeakerName
+                    Task {
+                        if let cluster = await model.addSpeaker(
+                            recordingId: recording.id, label: name)
+                        {
+                            await model.setSegmentSpeaker(
+                                segmentId: segment.id, clusterId: cluster.id,
+                                recording: recording)
+                        }
+                        await reload()
+                    }
+                }
+                newSpeakerForSegment = nil
+            }
+        } message: {
+            Text("模型漏掉某位語者時可手動新增，並把這句話指派給他。")
+        }
+        .alert("替語者改名", isPresented: renamingBinding) {
+            TextField("名稱", text: $renameLabel)
+            Button("取消", role: .cancel) { renamingCluster = nil }
+            Button("還原自動標籤") {
+                if let cluster = renamingCluster {
+                    Task {
+                        await model.renameSpeaker(
+                            clusterId: cluster.id, label: nil, recordingId: recording.id)
+                        await reload()
+                    }
+                }
+                renamingCluster = nil
+            }
+            Button("儲存") {
+                if let cluster = renamingCluster {
+                    let label = renameLabel
+                    Task {
+                        await model.renameSpeaker(
+                            clusterId: cluster.id, label: label, recordingId: recording.id)
+                        await reload()
+                    }
+                }
+                renamingCluster = nil
+            }
+        } message: {
+            Text("改名只影響顯示，重跑辨識不會覆寫。")
+        }
         .onChange(of: recording.id) { laneModeOverride = nil }
         .onDisappear { playback.stop() }
         .sheet(item: $editingSegment) { segment in
@@ -86,6 +143,24 @@ struct RecordingDetailView: View {
                 }
             }
         }
+    }
+
+    private var newSpeakerBinding: Binding<Bool> {
+        Binding(
+            get: { newSpeakerForSegment != nil },
+            set: { if !$0 { newSpeakerForSegment = nil } })
+    }
+
+    private var renamingBinding: Binding<Bool> {
+        Binding(
+            get: { renamingCluster != nil },
+            set: { if !$0 { renamingCluster = nil } })
+    }
+
+    /// 人工編修後重讀逐字稿與語者。
+    private func reload() async {
+        segments = await model.segments(for: recording, refresh: true)
+        clusters = await model.speakers(for: recording.id, refresh: true)
     }
 
     private var content: some View {
@@ -110,10 +185,29 @@ struct RecordingDetailView: View {
             SegmentListView(
                 segments: segments,
                 speakerNames: segmentSpeakerNames,
+                clusters: clusters,
                 currentIndex: currentSegmentIndex,
                 isPlaying: playback.isPlaying,
                 onSeek: { playback.seek(to: $0) },
-                onEdit: { editingSegment = $0 }
+                onEdit: { editingSegment = $0 },
+                onSetSpeaker: { segment, clusterId in
+                    Task {
+                        await model.setSegmentSpeaker(
+                            segmentId: segment.id, clusterId: clusterId, recording: recording)
+                        await reload()
+                    }
+                },
+                onResolveSuggestion: { segment, accept in
+                    Task {
+                        await model.resolveSegmentSuggestion(
+                            segmentId: segment.id, accept: accept, recording: recording)
+                        await reload()
+                    }
+                },
+                onAddSpeaker: { segment in
+                    newSpeakerForSegment = segment
+                    newSpeakerName = ""
+                }
             )
         }
     }
@@ -163,6 +257,11 @@ struct RecordingDetailView: View {
                             newPersonName = ""
                             namingCluster = cluster
                         }
+                        Divider()
+                        Button("替語者改名…") {
+                            renameLabel = cluster.effectiveLabel
+                            renamingCluster = cluster
+                        }
                         if cluster.personId != nil {
                             Divider()
                             Button("解除指派", role: .destructive) {
@@ -197,7 +296,7 @@ struct RecordingDetailView: View {
     }
 
     private func clusterTitle(_ cluster: SpeakerClusterRecord) -> String {
-        model.personName(cluster.personId) ?? cluster.displayLabel
+        model.personName(cluster.personId) ?? cluster.effectiveLabel
     }
 
     private func clusterColor(_ cluster: SpeakerClusterRecord) -> Color {
@@ -238,7 +337,7 @@ struct RecordingDetailView: View {
     private var segmentSpeakerNames: [String: String] {
         var map: [String: String] = [:]
         for cluster in clusters {
-            map[cluster.id] = model.personName(cluster.personId) ?? cluster.displayLabel
+            map[cluster.id] = model.personName(cluster.personId) ?? cluster.effectiveLabel
         }
         return map
     }
@@ -577,10 +676,19 @@ struct TranscribingView: View {
 private struct SegmentListView: View {
     let segments: [SegmentRecord]
     var speakerNames: [String: String] = [:]
+    /// 可指派的語者（本錄音的 clusters），供右鍵改語者
+    var clusters: [SpeakerClusterRecord] = []
     let currentIndex: Int?
     let isPlaying: Bool
     let onSeek: (Double) -> Void
     let onEdit: (SegmentRecord) -> Void
+    var onSetSpeaker: ((SegmentRecord, String?) -> Void)?
+    var onResolveSuggestion: ((SegmentRecord, Bool) -> Void)?
+    var onAddSpeaker: ((SegmentRecord) -> Void)?
+
+    private func label(_ cluster: SpeakerClusterRecord) -> String {
+        speakerNames[cluster.id] ?? cluster.effectiveLabel
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -592,7 +700,9 @@ private struct SegmentListView: View {
                     colorKey: segment.localSpeakerLabel,
                     text: segment.displayText,
                     isCurrent: index == currentIndex,
-                    isEdited: segment.textEdited != nil
+                    isEdited: segment.textEdited != nil,
+                    speakerManual: segment.clusterAssignedBy == .manual,
+                    hasSuggestion: segment.hasOpenSuggestion
                 )
                 .id(segment.id)
                 .contentShape(Rectangle())
@@ -601,6 +711,42 @@ private struct SegmentListView: View {
                 .contextMenu {
                     Button("編輯文字") { onEdit(segment) }
                     Button("跳到此處播放") { onSeek(segment.startTime) }
+                    if let onSetSpeaker, !clusters.isEmpty {
+                        Divider()
+                        Menu("改為語者") {
+                            ForEach(clusters) { cluster in
+                                Button {
+                                    onSetSpeaker(segment, cluster.id)
+                                } label: {
+                                    if cluster.id == segment.clusterId {
+                                        Label(label(cluster), systemImage: "checkmark")
+                                    } else {
+                                        Text(label(cluster))
+                                    }
+                                }
+                            }
+                            if let onAddSpeaker {
+                                Divider()
+                                Button("新增語者…") { onAddSpeaker(segment) }
+                            }
+                            if segment.clusterId != nil {
+                                Divider()
+                                Button("解除指派", role: .destructive) {
+                                    onSetSpeaker(segment, nil)
+                                }
+                            }
+                        }
+                    }
+                    if segment.hasOpenSuggestion, let onResolveSuggestion,
+                        let suggested = segment.suggestedClusterId,
+                        let cluster = clusters.first(where: { $0.id == suggested })
+                    {
+                        Divider()
+                        Button("採用建議：\(label(cluster))") {
+                            onResolveSuggestion(segment, true)
+                        }
+                        Button("維持目前語者") { onResolveSuggestion(segment, false) }
+                    }
                 }
             }
             .onChange(of: currentIndex) {
@@ -620,6 +766,8 @@ struct SegmentRowView: View {
     let text: String
     var isCurrent = false
     var isEdited = false
+    var speakerManual = false
+    var hasSuggestion = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -627,16 +775,29 @@ struct SegmentRowView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .trailing)
-            Text(speaker ?? "S??")
-                .font(.caption.bold())
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(
-                    SpeakerPalette.color(for: colorKey ?? speaker).opacity(0.18), in: Capsule()
-                )
-                .foregroundStyle(SpeakerPalette.color(for: colorKey ?? speaker))
+            HStack(spacing: 3) {
+                Text(speaker ?? "S??")
+                    .font(.caption.bold())
+                if speakerManual {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.system(size: 7))
+                        .help("語者由人工指定，重跑辨識不會改動")
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(
+                SpeakerPalette.color(for: colorKey ?? speaker).opacity(0.18), in: Capsule()
+            )
+            .foregroundStyle(SpeakerPalette.color(for: colorKey ?? speaker))
             Text(text)
                 .textSelection(.enabled)
+            if hasSuggestion {
+                Image(systemName: "questionmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .help("系統建議改成其他語者——右鍵可採用或維持")
+            }
             if isEdited {
                 Image(systemName: "pencil")
                     .font(.caption2)

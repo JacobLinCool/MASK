@@ -57,6 +57,65 @@ public struct MaskServices: Sendable {
         )
     }
 
+    // MARK: - 人工編修（UI 與 API 共用同一條路）
+    //
+    // 不變式：人工結果永遠贏過自動結果。每個寫入點都把該筆標成 manual，
+    // 而重跑辨識的自動寫入一律帶 `WHERE clusterAssignedBy = 'auto'`，因此不會回頭覆寫。
+
+    /// 把單一句子改指派給另一個 cluster（clusterId 傳 nil＝解除指派）。
+    public func setSegmentSpeaker(segmentId: String, clusterId: String?) async throws {
+        guard try await transcripts.fetchSegment(id: segmentId) != nil else {
+            throw MaskError.notFound("segment \(segmentId)")
+        }
+        if let clusterId, try await speakers.fetchCluster(id: clusterId) == nil {
+            throw MaskError.notFound("cluster \(clusterId)")
+        }
+        try await speakers.assignSegment(segmentId: segmentId, clusterId: clusterId)
+    }
+
+    /// 接受／駁回系統對某句語者的提案，兩者都會把該句鎖成人工結果。
+    public func resolveSegmentSuggestion(segmentId: String, accept: Bool) async throws {
+        guard try await transcripts.fetchSegment(id: segmentId) != nil else {
+            throw MaskError.notFound("segment \(segmentId)")
+        }
+        if accept {
+            try await speakers.acceptSuggestion(segmentId: segmentId)
+        } else {
+            try await speakers.rejectSuggestion(segmentId: segmentId)
+        }
+    }
+
+    /// 人工修正片段時間邊界。
+    public func setSegmentTiming(
+        segmentId: String, startTime: Double, endTime: Double
+    ) async throws {
+        guard try await transcripts.fetchSegment(id: segmentId) != nil else {
+            throw MaskError.notFound("segment \(segmentId)")
+        }
+        try await transcripts.updateSegmentTiming(
+            id: segmentId, startTime: startTime, endTime: endTime)
+    }
+
+    /// 人工替語者改名（傳 nil 還原成自動標籤）。
+    public func renameSpeaker(clusterId: String, label: String?) async throws {
+        guard try await speakers.fetchCluster(id: clusterId) != nil else {
+            throw MaskError.notFound("cluster \(clusterId)")
+        }
+        try await speakers.renameCluster(clusterId: clusterId, label: label)
+    }
+
+    /// 模型漏掉某位語者時，人工新增一個空的語者，之後可把句子搬進來。
+    public func addSpeaker(
+        recordingId: String, label: String
+    ) async throws -> SpeakerClusterRecord {
+        guard try await recordings.fetch(id: recordingId) != nil else {
+            throw MaskError.notFound("錄音 \(recordingId)")
+        }
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw MaskError.invalidInput("語者名稱不可為空") }
+        return try await speakers.createCluster(recordingId: recordingId, label: trimmed)
+    }
+
     // MARK: - 錄音刪除與檔案清掃（UI 與 API 共用同一條路）
 
     /// 刪除錄音：DB cascade（逐字稿／segments／clusters／摘要）＋磁碟上的音訊副本與 peaks。

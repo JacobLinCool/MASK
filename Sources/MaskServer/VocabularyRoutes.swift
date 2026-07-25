@@ -234,7 +234,7 @@ extension MaskHTTPServer {
                             {
                                 speakerNames[cluster.id] = person.name
                             } else {
-                                speakerNames[cluster.id] = cluster.displayLabel
+                                speakerNames[cluster.id] = cluster.effectiveLabel
                             }
                         }
                         lines = segments.map { segment in

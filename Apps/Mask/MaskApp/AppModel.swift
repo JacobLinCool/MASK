@@ -274,6 +274,62 @@ final class AppModel {
         speakersCache.removeValue(forKey: recordingId)
     }
 
+    // MARK: 人工編修（自動結果一律可被覆寫，且覆寫不會被重跑蓋掉）
+
+    /// 改單一句子的語者（clusterId 傳 nil＝解除指派）。
+    func setSegmentSpeaker(
+        segmentId: String, clusterId: String?, recording: RecordingRecord
+    ) async {
+        do {
+            try await services.setSegmentSpeaker(segmentId: segmentId, clusterId: clusterId)
+            invalidateTranscript(of: recording)
+        } catch {
+            initError = String(localized: "變更語者失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 接受／駁回系統對某句語者的提案。
+    func resolveSegmentSuggestion(
+        segmentId: String, accept: Bool, recording: RecordingRecord
+    ) async {
+        do {
+            try await services.resolveSegmentSuggestion(segmentId: segmentId, accept: accept)
+            invalidateTranscript(of: recording)
+        } catch {
+            initError = String(localized: "處理建議失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 人工替語者改名（label 傳 nil＝還原自動標籤）。
+    func renameSpeaker(clusterId: String, label: String?, recordingId: String) async {
+        do {
+            try await services.renameSpeaker(clusterId: clusterId, label: label)
+            speakersCache.removeValue(forKey: recordingId)
+        } catch {
+            initError = String(localized: "改名失敗：\(error.localizedDescription)")
+        }
+    }
+
+    /// 人工新增語者（模型漏掉某人時）。
+    @discardableResult
+    func addSpeaker(recordingId: String, label: String) async -> SpeakerClusterRecord? {
+        do {
+            let cluster = try await services.addSpeaker(recordingId: recordingId, label: label)
+            speakersCache.removeValue(forKey: recordingId)
+            return cluster
+        } catch {
+            initError = String(localized: "新增語者失敗：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private func invalidateTranscript(of recording: RecordingRecord) {
+        speakersCache.removeValue(forKey: recording.id)
+        if let transcriptId = recording.activeTranscriptId {
+            segmentsCache.removeValue(forKey: transcriptId)
+        }
+    }
+
     func personName(_ personId: String?) -> String? {
         guard let personId else { return nil }
         return persons.first { $0.id == personId }?.name
@@ -377,9 +433,9 @@ final class AppModel {
         }
     }
 
-    func segments(for recording: RecordingRecord) async -> [SegmentRecord] {
+    func segments(for recording: RecordingRecord, refresh: Bool = false) async -> [SegmentRecord] {
         guard let transcriptId = recording.activeTranscriptId else { return [] }
-        if let cached = segmentsCache[transcriptId] { return cached }
+        if !refresh, let cached = segmentsCache[transcriptId] { return cached }
         do {
             let segments = try await services.transcripts.segments(transcriptId: transcriptId)
             segmentsCache[transcriptId] = segments

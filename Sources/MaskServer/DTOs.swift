@@ -81,6 +81,11 @@ struct SegmentDTO: Codable {
     var textEdited: String?
     var chunkIndex: Int
     var clusterId: String?
+    /// 語者是人工指派的（不會被自動重算覆寫）
+    var speakerManual: Bool
+    /// 系統建議把這句改指派給這個 cluster（nil＝無提案）
+    var suggestedClusterId: String?
+    var suggestionConfidence: Double?
 
     init(_ record: SegmentRecord) {
         id = record.id
@@ -94,6 +99,9 @@ struct SegmentDTO: Codable {
         textEdited = record.textEdited
         chunkIndex = record.chunkIndex
         clusterId = record.clusterId
+        speakerManual = record.clusterAssignedBy == .manual
+        suggestedClusterId = record.hasOpenSuggestion ? record.suggestedClusterId : nil
+        suggestionConfidence = record.hasOpenSuggestion ? record.suggestionConfidence : nil
     }
 }
 

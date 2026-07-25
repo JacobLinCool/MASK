@@ -384,6 +384,27 @@
             "description": "SpeakerClusterDTO 陣列"
           }
         }
+      },
+      "post": {
+        "summary": "人工新增語者（模型漏掉某人時），之後可把句子搬進來",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "SpeakerClusterDTO"
+          },
+          "404": {
+            "description": "錄音不存在"
+          }
+        }
       }
     },
     "/v1/recordings/{id}/identify": {
@@ -1200,6 +1221,101 @@
           },
           "404": {
             "description": "場景不存在"
+          }
+        }
+      }
+    },
+    "/v1/speakers/{clusterId}": {
+      "patch": {
+        "summary": "人工替語者改名（label 省略／空＝還原自動標籤，重跑辨識不覆寫）",
+        "parameters": [
+          {
+            "name": "clusterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SpeakerClusterDTO"
+          },
+          "404": {
+            "description": "cluster 不存在"
+          }
+        }
+      }
+    },
+    "/v1/segments/{id}/speaker": {
+      "put": {
+        "summary": "改單一句子的語者（clusterId 省略／null＝解除指派）；設為人工，不再被自動覆寫",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SegmentDTO"
+          },
+          "404": {
+            "description": "segment 或 cluster 不存在"
+          }
+        }
+      }
+    },
+    "/v1/segments/{id}/speaker/suggestion": {
+      "post": {
+        "summary": "接受／駁回系統對該句語者的提案（accept: bool）；兩者都鎖成人工結果",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SegmentDTO"
+          },
+          "404": {
+            "description": "segment 不存在"
+          }
+        }
+      }
+    },
+    "/v1/segments/{id}/timing": {
+      "put": {
+        "summary": "人工修正片段時間邊界（startTime/endTime）",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SegmentDTO"
+          },
+          "400": {
+            "description": "時間無效"
+          },
+          "404": {
+            "description": "segment 不存在"
           }
         }
       }

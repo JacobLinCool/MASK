@@ -8,7 +8,10 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
 
     public var id: String
     public var recordingId: String
+    /// 自動推導的標籤（沿用時長最長成員的 MOSS 標籤，如 "S01"／"S01·2"）。重跑辨識會更新。
     public var displayLabel: String
+    /// 人工改名。設了就永遠優先於 `displayLabel`，且重跑辨識不覆寫。
+    public var displayLabelOverride: String?
     public var centroid: Data?
     public var dims: Int?
     public var totalSeconds: Double
@@ -22,10 +25,16 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
         case manual
     }
 
+    /// 顯示優先序：人工改名 > 自動標籤。
+    public var effectiveLabel: String {
+        displayLabelOverride ?? displayLabel
+    }
+
     public init(
         id: String = UUID().uuidString,
         recordingId: String,
         displayLabel: String,
+        displayLabelOverride: String? = nil,
         centroid: Data? = nil,
         dims: Int? = nil,
         totalSeconds: Double = 0,
@@ -36,6 +45,7 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
         self.id = id
         self.recordingId = recordingId
         self.displayLabel = displayLabel
+        self.displayLabelOverride = displayLabelOverride
         self.centroid = centroid
         self.dims = dims
         self.totalSeconds = totalSeconds

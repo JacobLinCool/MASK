@@ -678,10 +678,13 @@ public actor JobOrchestrator {
             segments.compactMap {
                 $0.clusterAssignedBy == .manual ? $0.clusterId : nil
             })
+        // 任一種人工痕跡都算「人工 cluster」：人物指派、人工搬入的段落、或人工改名。
+        // 這些會被保留並在下方吸收（absorb）比對得上的新自動結果，避免重跑後分裂。
         let manualClusters = try await speakers.clusters(recordingId: recordingId)
             .filter {
                 $0.assignmentMethod == .manual
                     || manuallyReferencedClusterIds.contains($0.id)
+                    || $0.displayLabelOverride != nil
             }
         try await speakers.deleteNonManualClusters(recordingId: recordingId)
 
@@ -836,7 +839,7 @@ public actor JobOrchestrator {
                 {
                     speakerNames[cluster.id] = person.name
                 } else {
-                    speakerNames[cluster.id] = cluster.displayLabel
+                    speakerNames[cluster.id] = cluster.effectiveLabel
                 }
             }
 

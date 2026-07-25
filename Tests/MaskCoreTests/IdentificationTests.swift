@@ -837,6 +837,136 @@ struct IdentifyPipelineTests {
         #expect(try await services.speakers.clusters(recordingId: recordingId).count == 2)
     }
 
+    @Test("enqueueIdentify 重跑：人工改名不被自動標籤覆寫")
+    func rerunPreservesRename() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+
+        let cluster = try #require(
+            try await services.speakers.clusters(recordingId: recordingId).first)
+        let autoLabel = cluster.displayLabel
+        try await services.renameSpeaker(clusterId: cluster.id, label: "主持人")
+
+        let stream = await services.events.subscribe()
+        let jobId = try await services.orchestrator.enqueueIdentify(recordingId: recordingId)
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed = event { break }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break
+            }
+        }
+
+        let after = try #require(try await services.speakers.fetchCluster(id: cluster.id))
+        #expect(after.displayLabelOverride == "主持人")
+        #expect(after.effectiveLabel == "主持人", "顯示名稱必須用人工改的名字")
+        // 自動標籤本身仍可被更新（只是不再是顯示來源）
+        #expect(after.displayLabel.hasPrefix("S") || after.displayLabel == autoLabel)
+
+        // 還原
+        try await services.renameSpeaker(clusterId: cluster.id, label: nil)
+        let reverted = try #require(try await services.speakers.fetchCluster(id: cluster.id))
+        #expect(reverted.displayLabelOverride == nil)
+        #expect(reverted.effectiveLabel == reverted.displayLabel)
+    }
+
+    @Test("語者提案：接受寫入並鎖成人工、駁回保留原指派也鎖住")
+    func suggestionFlow() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, transcriptId) = try await transcribeAndWait(services, wav)
+
+        let segments = try await services.transcripts.segments(transcriptId: transcriptId)
+        let clusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(clusters.count >= 2)
+        let a = try #require(segments.first)
+        let other = try #require(clusters.first { $0.id != a.clusterId })
+
+        try await services.speakers.replaceSuggestions(
+            transcriptId: transcriptId,
+            suggestions: [(segmentId: a.id, clusterId: other.id, confidence: 0.42)])
+        let proposed = try #require(try await services.transcripts.fetchSegment(id: a.id))
+        #expect(proposed.suggestedClusterId == other.id)
+        #expect(proposed.hasOpenSuggestion)
+        #expect(proposed.clusterId == a.clusterId, "提案不得改動現行指派")
+
+        // 接受 → 寫入並鎖成人工
+        try await services.resolveSegmentSuggestion(segmentId: a.id, accept: true)
+        let accepted = try #require(try await services.transcripts.fetchSegment(id: a.id))
+        #expect(accepted.clusterId == other.id)
+        #expect(accepted.clusterAssignedBy == .manual)
+        #expect(accepted.suggestedClusterId == nil)
+
+        // 駁回另一段 → 指派不動但同樣鎖成人工
+        let b = try #require(segments.dropFirst().first)
+        let bCluster = b.clusterId
+        try await services.speakers.replaceSuggestions(
+            transcriptId: transcriptId,
+            suggestions: [(segmentId: b.id, clusterId: other.id, confidence: 0.2)])
+        try await services.resolveSegmentSuggestion(segmentId: b.id, accept: false)
+        let rejected = try #require(try await services.transcripts.fetchSegment(id: b.id))
+        #expect(rejected.clusterId == bCluster, "駁回不得改動指派")
+        #expect(rejected.clusterAssignedBy == .manual)
+        #expect(rejected.suggestedClusterId == nil)
+    }
+
+    @Test("人工新增語者並把句子搬進去")
+    func addSpeakerAndMove() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, transcriptId) = try await transcribeAndWait(services, wav)
+
+        let created = try await services.addSpeaker(recordingId: recordingId, label: "旁聽者")
+        #expect(created.effectiveLabel == "旁聽者")
+        #expect(created.assignmentMethod == .manual)
+
+        let segment = try #require(
+            try await services.transcripts.segments(transcriptId: transcriptId).first)
+        try await services.setSegmentSpeaker(segmentId: segment.id, clusterId: created.id)
+        let moved = try #require(try await services.transcripts.fetchSegment(id: segment.id))
+        #expect(moved.clusterId == created.id)
+        #expect(moved.clusterAssignedBy == .manual)
+
+        // 解除指派
+        try await services.setSegmentSpeaker(segmentId: segment.id, clusterId: nil)
+        let cleared = try #require(try await services.transcripts.fetchSegment(id: segment.id))
+        #expect(cleared.clusterId == nil)
+    }
+
+    @Test("時間邊界可人工修正；結束早於開始要擋掉")
+    func segmentTiming() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (_, transcriptId) = try await transcribeAndWait(services, wav)
+        let segment = try #require(
+            try await services.transcripts.segments(transcriptId: transcriptId).first)
+
+        try await services.setSegmentTiming(
+            segmentId: segment.id, startTime: 1.25, endTime: 3.5)
+        let updated = try #require(try await services.transcripts.fetchSegment(id: segment.id))
+        #expect(updated.startTime == 1.25)
+        #expect(updated.endTime == 3.5)
+
+        await #expect(throws: MaskDataError.self) {
+            try await services.setSegmentTiming(
+                segmentId: segment.id, startTime: 5.0, endTime: 2.0)
+        }
+    }
+
     @Test("聲紋空間：視窗／入選聲紋／centroid 分類正確")
     func embeddingSpace() async throws {
         let (services, temp) = try makeEnvironment()

@@ -219,7 +219,7 @@ public actor MaskHTTPServer {
                 {
                     speakerNames[cluster.id] = person.name
                 } else {
-                    speakerNames[cluster.id] = cluster.displayLabel
+                    speakerNames[cluster.id] = cluster.effectiveLabel
                 }
             }
             let rows = TranscriptExporter.rows(

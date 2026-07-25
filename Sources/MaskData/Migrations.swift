@@ -177,6 +177,19 @@ enum Migrations {
                 """)
         }
 
+        // 人工可編輯性：每一層自動產出的結果都要能被人覆寫，且覆寫永遠贏過自動重算。
+        // - segments.suggestedClusterId：系統「懷疑這句其實是別人說的」的提案。刻意與
+        //   clusterId 分開，提案不會破壞現有指派；接受提案才寫入 clusterId 並轉為 manual。
+        // - speaker_clusters.displayLabelOverride：人工改名，重跑辨識時不被自動標籤覆寫。
+        migrator.registerMigration("v5-manual-overrides") { db in
+            try db.execute(sql: """
+                ALTER TABLE segments ADD COLUMN suggestedClusterId TEXT
+                  REFERENCES speaker_clusters(id) ON DELETE SET NULL;
+                ALTER TABLE segments ADD COLUMN suggestionConfidence REAL;
+                ALTER TABLE speaker_clusters ADD COLUMN displayLabelOverride TEXT;
+                """)
+        }
+
         return migrator
     }
 }

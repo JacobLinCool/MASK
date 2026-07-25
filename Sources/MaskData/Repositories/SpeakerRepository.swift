@@ -39,8 +39,8 @@ public struct SpeakerRepository: Sendable {
     }
 
     /// 重跑辨識前清掉沒有任何人工知識的 clusters。
-    /// 人物人工指派或至少一段人工搬入的 cluster 都保留；其餘 segments.clusterId
-    /// 由 FK SET NULL 歸零。
+    /// 帶有任一種人工痕跡都保留：人物人工指派、至少一段人工搬入、或人工改過名。
+    /// 其餘 segments.clusterId 由 FK SET NULL 歸零。
     public func deleteNonManualClusters(recordingId: String) async throws {
         try await db.writer.write {
             try $0.execute(
@@ -48,6 +48,7 @@ public struct SpeakerRepository: Sendable {
                     DELETE FROM speaker_clusters
                     WHERE recordingId = ?
                       AND (assignmentMethod IS NULL OR assignmentMethod != 'manual')
+                      AND displayLabelOverride IS NULL
                       AND id NOT IN (
                         SELECT clusterId FROM segments
                         WHERE clusterAssignedBy = 'manual' AND clusterId IS NOT NULL
@@ -95,6 +96,82 @@ public struct SpeakerRepository: Sendable {
                     WHERE id = ?
                     """,
                 arguments: [displayLabel, totalSeconds, centroid, dims, clusterId])
+        }
+    }
+
+    /// 人工改名。傳 nil 還原成自動標籤。重跑辨識不會覆寫（`updateClusterStats` 只動 displayLabel）。
+    public func renameCluster(clusterId: String, label: String?) async throws {
+        let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await db.writer.write {
+            try $0.execute(
+                sql: "UPDATE speaker_clusters SET displayLabelOverride = ? WHERE id = ?",
+                arguments: [(trimmed?.isEmpty == false) ? trimmed : nil, clusterId])
+        }
+    }
+
+    /// 人工新增一個語者（模型漏掉某人時）。建立後可把段落搬進來。
+    @discardableResult
+    public func createCluster(
+        recordingId: String, label: String
+    ) async throws -> SpeakerClusterRecord {
+        let record = SpeakerClusterRecord(
+            recordingId: recordingId,
+            displayLabel: label,
+            displayLabelOverride: label,
+            assignmentMethod: .manual)
+        try await db.writer.write { try record.insert($0) }
+        return record
+    }
+
+    // MARK: - 語者提案（系統懷疑某句指派錯了）
+
+    /// 覆寫這份 transcript 的所有提案。只針對非人工段落——人工指派過的不再被打擾。
+    public func replaceSuggestions(
+        transcriptId: String, suggestions: [(segmentId: String, clusterId: String, confidence: Double)]
+    ) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE segments SET suggestedClusterId = NULL, suggestionConfidence = NULL
+                    WHERE transcriptId = ?
+                    """,
+                arguments: [transcriptId])
+            for s in suggestions {
+                try database.execute(
+                    sql: """
+                        UPDATE segments SET suggestedClusterId = ?, suggestionConfidence = ?
+                        WHERE id = ? AND clusterAssignedBy = 'auto'
+                        """,
+                    arguments: [s.clusterId, s.confidence, s.segmentId])
+            }
+        }
+    }
+
+    /// 接受提案：寫進 clusterId 並轉為人工（此後不再被自動結果覆寫）。
+    public func acceptSuggestion(segmentId: String) async throws {
+        try await db.writer.write {
+            try $0.execute(
+                sql: """
+                    UPDATE segments
+                    SET clusterId = suggestedClusterId, clusterAssignedBy = 'manual',
+                        suggestedClusterId = NULL, suggestionConfidence = NULL
+                    WHERE id = ? AND suggestedClusterId IS NOT NULL
+                    """,
+                arguments: [segmentId])
+        }
+    }
+
+    /// 駁回提案：保留現行指派，並標記為人工確認（避免下次又被提案）。
+    public func rejectSuggestion(segmentId: String) async throws {
+        try await db.writer.write {
+            try $0.execute(
+                sql: """
+                    UPDATE segments
+                    SET clusterAssignedBy = 'manual',
+                        suggestedClusterId = NULL, suggestionConfidence = NULL
+                    WHERE id = ?
+                    """,
+                arguments: [segmentId])
         }
     }
 

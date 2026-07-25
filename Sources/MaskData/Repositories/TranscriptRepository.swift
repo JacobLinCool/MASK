@@ -82,6 +82,20 @@ public struct TranscriptRepository: Sendable {
         try await db.reader.read { try SegmentRecord.fetchOne($0, key: id) }
     }
 
+    /// 人工修正片段時間邊界。重跑轉錄會整份重建（依設計），重跑辨識不動時間。
+    public func updateSegmentTiming(
+        id: String, startTime: Double, endTime: Double
+    ) async throws {
+        guard endTime > startTime else {
+            throw MaskDataError.invalidTiming(start: startTime, end: endTime)
+        }
+        try await db.writer.write {
+            try $0.execute(
+                sql: "UPDATE segments SET startTime = ?, endTime = ? WHERE id = ?",
+                arguments: [startTime, endTime, id])
+        }
+    }
+
     /// 寫入後處理結果：全部 segment 的 textProcessed ＋ transcript 的 chain 記錄，單一 transaction。
     public func updateProcessedTexts(
         transcriptId: String,
