@@ -4,8 +4,8 @@ import json, sys, math, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from analyze import load_rttm, dominant_speaker, parse_labels, max_weight_map
 
-BASE = "/Users/jacoblincool/Documents/GitHub/MASK/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio/aishell4_r002_holdouts"
-SC = "/private/tmp/claude-501/-Users-jacoblincool-Documents-GitHub-MASK/8f5e0be7-e2b0-41a0-8b85-f8d86a3fe0b2/scratchpad/logits"
+BASE = "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio/aishell4_r002_holdouts"
+SC = "/private/tmp/claude-501/-Users-jacoblincool-Documents-GitHub-MILK Transcribe/8f5e0be7-e2b0-41a0-8b85-f8d86a3fe0b2/scratchpad/logits"
 RECS = [("aishell_r002_s01s02", "aishell4-20200708-r002-s01-s02-first-hour"),
         ("aishell_r002_s03s04", "aishell4-20200708-r002-s03-s04-first-hour")]
 

@@ -5,9 +5,9 @@
   "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
   "generatedAt" : "2026-07-22T21:04:34Z",
   "outputPaths" : [
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/run.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/metrics.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/speakers.json"
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1/speakers.json"
   ],
   "outputSHA256" : {
     "metrics.json" : "af5442df1053dfb41cb27e758595d44aaacfed8ba2b884fb830dc412e418c1f8",
@@ -21,7 +21,7 @@
     "speakers" : 7
   },
   "schemaVersion" : 1,
-  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v5_channel3_attempt1.json",
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v5_channel3_attempt1.json",
   "sourceRawSHA256" : "3cd237149942c3ec68ed11163980d2e6c72b46f267f4fd27dff66abef84ad8ec",
   "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/primary.json --raw experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v5_channel3_attempt1.json --output-directory experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v5_channel3_attempt1"
 }

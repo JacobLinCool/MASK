@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "MASK",
+    name: "MilkTranscribe",
     platforms: [
         .macOS("26.0")
     ],
     products: [
-        .library(name: "MaskData", targets: ["MaskData"]),
-        .library(name: "MaskCore", targets: ["MaskCore"]),
-        .library(name: "MaskEngine", targets: ["MaskEngine"]),
-        .library(name: "MaskRemote", targets: ["MaskRemote"]),
-        .library(name: "MaskServer", targets: ["MaskServer"]),
-        .executable(name: "mask", targets: ["MaskCLI"]),
+        .library(name: "MilkTranscribeData", targets: ["MilkTranscribeData"]),
+        .library(name: "MilkTranscribeCore", targets: ["MilkTranscribeCore"]),
+        .library(name: "MilkTranscribeEngine", targets: ["MilkTranscribeEngine"]),
+        .library(name: "MilkTranscribeRemote", targets: ["MilkTranscribeRemote"]),
+        .library(name: "MilkTranscribeServer", targets: ["MilkTranscribeServer"]),
+        .executable(name: "milk-transcribe", targets: ["MilkTranscribeCLI"]),
         .executable(
             name: "mask-diarization-benchmark",
-            targets: ["MaskDiarizationBenchmark"]),
+            targets: ["MilkTranscribeDiarizationBenchmark"]),
     ],
     dependencies: [
         // MOSS 的 prompt 與 token logprobs 支援目前只存在於這個 fork。
@@ -66,25 +66,25 @@ let package = Package(
     targets: [
         // 資料層：只依賴 GRDB，CI 可測
         .target(
-            name: "MaskData",
+            name: "MilkTranscribeData",
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift")
             ]
         ),
         // 核心層：domain 邏輯、pipeline、engine protocols。無 MLX 依賴，CI 可測
         .target(
-            name: "MaskCore",
+            name: "MilkTranscribeCore",
             dependencies: [
-                "MaskData",
+                "MilkTranscribeData",
                 .product(name: "OpenCC", package: "SwiftyOpenCC"),
             ]
         ),
         // 引擎層：唯一接觸 MLX / mlx-audio-swift 的 target
         .target(
-            name: "MaskEngine",
+            name: "MilkTranscribeEngine",
             dependencies: [
-                "MaskCore",
-                "MaskData",
+                "MilkTranscribeCore",
+                "MilkTranscribeData",
                 .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioVAD", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
@@ -99,15 +99,15 @@ let package = Package(
         ),
         // 遠端運算 client：只依賴 wire/domain contract，不接觸 MLX。
         .target(
-            name: "MaskRemote",
-            dependencies: ["MaskCore", "MaskData"]
+            name: "MilkTranscribeRemote",
+            dependencies: ["MilkTranscribeCore", "MilkTranscribeData"]
         ),
         // HTTP API：前後分離的 server 端（無 MLX 依賴，CI 可測）
         .target(
-            name: "MaskServer",
+            name: "MilkTranscribeServer",
             dependencies: [
-                "MaskCore",
-                "MaskData",
+                "MilkTranscribeCore",
+                "MilkTranscribeData",
                 .product(name: "FlyingFox", package: "FlyingFox"),
                 .product(name: "FlyingSocks", package: "FlyingFox"),
             ],
@@ -115,24 +115,24 @@ let package = Package(
         ),
         // headless CLI：無 UI 驗證用
         .executableTarget(
-            name: "MaskCLI",
+            name: "MilkTranscribeCLI",
             dependencies: [
-                "MaskCore", "MaskData", "MaskEngine", "MaskRemote", "MaskServer"
+                "MilkTranscribeCore", "MilkTranscribeData", "MilkTranscribeEngine", "MilkTranscribeRemote", "MilkTranscribeServer"
             ]
         ),
         // 可重現的一小時 speaker diarization 驗證工具；與產品共用同一個 engine。
         .target(
-            name: "MaskDiarizationBenchmarkKit",
-            dependencies: ["MaskCore", "MaskEngine"]
+            name: "MilkTranscribeDiarizationBenchmarkKit",
+            dependencies: ["MilkTranscribeCore", "MilkTranscribeEngine"]
         ),
         .executableTarget(
-            name: "MaskDiarizationBenchmark",
-            dependencies: ["MaskDiarizationBenchmarkKit"]
+            name: "MilkTranscribeDiarizationBenchmark",
+            dependencies: ["MilkTranscribeDiarizationBenchmarkKit"]
         ),
         .testTarget(
-            name: "MaskDataTests",
+            name: "MilkTranscribeDataTests",
             dependencies: [
-                "MaskData",
+                "MilkTranscribeData",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
@@ -140,29 +140,29 @@ let package = Package(
         // testability，所以少宣告也編得過——直到有人改成 release 測試或加上
         // `--explicit-target-dependency-import-check error` 才會突然爆炸。
         .testTarget(
-            name: "MaskCoreTests",
+            name: "MilkTranscribeCoreTests",
             dependencies: [
-                "MaskCore",
-                "MaskData",
+                "MilkTranscribeCore",
+                "MilkTranscribeData",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(
-            name: "MaskEngineTests",
-            dependencies: ["MaskEngine"]
+            name: "MilkTranscribeEngineTests",
+            dependencies: ["MilkTranscribeEngine"]
         ),
         .testTarget(
-            name: "MaskRemoteTests",
-            dependencies: ["MaskRemote", "MaskCore"]
+            name: "MilkTranscribeRemoteTests",
+            dependencies: ["MilkTranscribeRemote", "MilkTranscribeCore"]
         ),
         .testTarget(
-            name: "MaskServerTests",
-            dependencies: ["MaskServer", "MaskCore", "MaskData"]
+            name: "MilkTranscribeServerTests",
+            dependencies: ["MilkTranscribeServer", "MilkTranscribeCore", "MilkTranscribeData"]
         ),
         .testTarget(
-            name: "MaskDiarizationBenchmarkTests",
-            dependencies: ["MaskDiarizationBenchmarkKit"]
+            name: "MilkTranscribeDiarizationBenchmarkTests",
+            dependencies: ["MilkTranscribeDiarizationBenchmarkKit"]
         ),
     ]
 )

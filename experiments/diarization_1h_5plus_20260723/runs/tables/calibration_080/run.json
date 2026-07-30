@@ -3,7 +3,7 @@
   "audioDurationSeconds" : 3600,
   "experimentId" : "diarization_1h_5plus_20260723",
   "inferenceWallSeconds" : 21.83557403087616,
-  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_080_attempt1.json",
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_080_attempt1.json",
   "realTimeFactor" : 164.86857615510777,
   "runId" : "calibration_080",
   "schemaVersion" : 1,

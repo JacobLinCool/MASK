@@ -4,7 +4,7 @@ import Foundation
 
 let fileManager = FileManager.default
 let repositoryRoot = URL(fileURLWithPath: fileManager.currentDirectoryPath)
-let appRoot = repositoryRoot.appendingPathComponent("Apps/Mask/MaskApp")
+let appRoot = repositoryRoot.appendingPathComponent("Apps/MilkTranscribe/MilkTranscribeApp")
 let englishURL = appRoot.appendingPathComponent("en.lproj/Localizable.strings")
 
 func fail(_ message: String) -> Never {

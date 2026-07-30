@@ -1,4 +1,4 @@
-# MASK — 建置與安裝
+# MILK Transcribe — 建置與安裝
 #
 # 常用：
 #   make app       建置 macOS app
@@ -12,17 +12,17 @@
 SHELL := /bin/bash
 
 # ---- 設定 ----
-APP_DIR       := Apps/Mask
+APP_DIR       := Apps/MilkTranscribe
 CONFIG        := Release
 # 固定 derivedDataPath，讓產物路徑確定；DerivedData/ 已被 .gitignore 忽略
 DERIVED       := $(APP_DIR)/DerivedData
 PRODUCTS      := $(DERIVED)/Build/Products/$(CONFIG)
-APP           := $(PRODUCTS)/Mask.app
+APP           := $(PRODUCTS)/MILK Transcribe.app
 INSTALL_DIR   := /Applications
 
 # CLI 執行需要 mlx.metallib 與執行檔同目錄；SwiftPM 不產這顆，
 # 從 Xcode 建置的 mlx-swift_Cmlx.bundle 取得。
-CLI           := .build/release/mask
+CLI           := .build/release/milk-transcribe
 CLI_METALLIB  := .build/release/mlx.metallib
 CMLX_METALLIB := $(PRODUCTS)/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib
 
@@ -80,9 +80,9 @@ package: ## 建立並驗證 Developer ID / notarization 發布產物
 
 .PHONY: install
 install: app ## 建置 app 並安裝到 /Applications
-	rm -rf "$(INSTALL_DIR)/Mask.app"
+	rm -rf "$(INSTALL_DIR)/MILK Transcribe.app"
 	cp -R "$(APP)" "$(INSTALL_DIR)/"
-	@echo "已安裝 → $(INSTALL_DIR)/Mask.app"
+	@echo "已安裝 → $(INSTALL_DIR)/MILK Transcribe.app"
 
 .PHONY: run
 run: app ## 建置並開啟 app

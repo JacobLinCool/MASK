@@ -16,19 +16,19 @@ shellcheck -x -P "$ROOT_DIR/scripts" "$ROOT_DIR"/scripts/*.sh
 
 info "Checking property lists and release metadata"
 plutil -lint \
-  "$APP_DIR/MaskApp/Info.plist" \
+  "$APP_DIR/MilkTranscribeApp/Info.plist" \
   "$ENTITLEMENTS_PATH" \
-  "$APP_DIR/MaskApp/en.lproj/Localizable.strings" \
-  "$APP_DIR/MaskApp/zh-Hant.lproj/Localizable.strings" \
+  "$APP_DIR/MilkTranscribeApp/en.lproj/Localizable.strings" \
+  "$APP_DIR/MilkTranscribeApp/zh-Hant.lproj/Localizable.strings" \
   >/dev/null
 
 info "Checking UI localization coverage"
 swift "$ROOT_DIR/scripts/check-localizations.swift"
 
-[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/MaskApp/Info.plist")" \
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/MilkTranscribeApp/Info.plist")" \
   = "\$(MARKETING_VERSION)" ] \
   || fail "Info.plist must source its marketing version from MARKETING_VERSION"
-[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_DIR/MaskApp/Info.plist")" \
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_DIR/MilkTranscribeApp/Info.plist")" \
   = "\$(CURRENT_PROJECT_VERSION)" ] \
   || fail "Info.plist must source its build number from CURRENT_PROJECT_VERSION"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$ENTITLEMENTS_PATH")" \

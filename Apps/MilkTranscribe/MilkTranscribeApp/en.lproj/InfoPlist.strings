@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "MILK Transcribe needs microphone access for live recording and transcription.";
+"NSAudioCaptureUsageDescription" = "MILK Transcribe needs system audio recording access to transcribe remote participants in online meetings.";

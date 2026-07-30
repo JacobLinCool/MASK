@@ -74,10 +74,10 @@ audio-only system that exceeds 97.5% speaker-attribution accuracy on every
 continuous one-hour, five-or-more-speaker, unknown-count, far-field Mandarin and
 English recording. Published DER is not `1 - mask_speaker_attribution_accuracy_v1`:
 DER includes miss and false alarm, commonly uses different collars and overlap rules,
-and is normally pooled across a corpus. The MASK metric evaluates only reference
+and is normally pooled across a corpus. The MILK Transcribe metric evaluates only reference
 single-speaker frames, excludes a 250 ms boundary collar, fills hypothesis gaps for
 attribution only, and performs a recording-global one-to-one mapping. Only raw
-hypothesis RTTM rescored by the frozen MASK scorer can establish the claim.
+hypothesis RTTM rescored by the frozen MILK Transcribe scorer can establish the claim.
 
 The strongest relevant evidence is nevertheless decisive about topology:
 
@@ -89,7 +89,7 @@ The strongest relevant evidence is nevertheless decisive about topology:
   threshold-based and its public weights are CC BY-NC 4.0.
 - **WavLM local EEND error decomposition** reports, with a 250 ms collar, AISHELL-4
   miss 1.52%, false alarm 1.48%, and speaker confusion 2.19%. The confusion component
-  is close enough to justify development against the MASK metric, but it is an aggregate,
+  is close enough to justify development against the MILK Transcribe metric, but it is an aggregate,
   not a per-recording one-hour guarantee.
 - **EEND-VC** is specifically designed for arbitrary recording-level speaker count:
   short windows have a bounded number of local tracks, while constrained global
@@ -140,7 +140,7 @@ not adequate evidence for a 97.5% generalization claim.
 | DiariZen local EEND + AHC | arbitrary global | local powerset | window embeddings + AHC | local only | retain local model; replace backend |
 | EEND-VC + SphereVBx-PF | arbitrary global | local powerset | Bayesian global association | local yes; identity Bayesian | initialization baseline |
 | Full-set TS-VAD | configured K | complete K-speaker conditioning | profiles shared across chunks | normally no | retain decoder topology, replace sigmoid output |
-| **MASK all-K global-memory full-K EEND-VC** | **1--10 inferred** | **categorical active subset** | **complete K=1--10 identity hypotheses + recurrent state** | **yes** | **selected** |
+| **MILK Transcribe all-K global-memory full-K EEND-VC** | **1--10 inferred** | **categorical active subset** | **complete K=1--10 identity hypotheses + recurrent state** | **yes** | **selected** |
 
 Pairwise MSDD is structurally deficient for this requirement. For K speakers it runs
 `K choose 2` independent two-speaker decoders and averages K-1 outputs per speaker.
@@ -236,7 +236,7 @@ Replace MSDD with `mask_global_memory_eend_vc_v1`, trained end-to-end in three s
    curriculum. Inject profile merge, split, missing, contamination, short-speech and
    same-voice hard-negative errors during training.
 3. Select checkpoints only on the minimum development recording score, with Mandarin
-   and English both represented. Report count accuracy, identity switches/hour, MASK
+   and English both represented. Report count accuracy, identity switches/hour, MILK Transcribe
    attribution accuracy, and 0/0.25-second DER decomposition.
 4. Freeze architecture, model hash, corpus hash and inference recipe before making the
    six holdout audio files visible to inference. Run each once. Do not sweep thresholds,

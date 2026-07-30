@@ -399,7 +399,7 @@ Attempt 18 reruns exactly the same observer inference outside that sandbox so Me
 available:
 
 ```bash
-.build/release/mask-diarization-benchmark infer-moss-observer-window \
+.build/release/milk-transcribe-diarization-benchmark infer-moss-observer-window \
   --config experiments/moss_speaker_path_1h_5plus_20260723/configs/development.json \
   --architecture-config experiments/moss_speaker_path_1h_5plus_20260723/configs/architecture_v6.json \
   --audio experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/artifacts/development_multichannel/channel_0.wav \
@@ -418,7 +418,7 @@ Attempt 19 aggregates the canonical 3,600-second view, the existing immutable
 `[0, 2700]` observer source, and attempt 18. It performs no new model inference:
 
 ```bash
-.build/release/mask-diarization-benchmark aggregate-moss-observer-paths \
+.build/release/milk-transcribe-diarization-benchmark aggregate-moss-observer-paths \
   --config experiments/moss_speaker_path_1h_5plus_20260723/configs/development.json \
   --architecture-config experiments/moss_speaker_path_1h_5plus_20260723/configs/architecture_v6.json \
   --audio experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/artifacts/development_multichannel/channel_0.wav \
@@ -477,7 +477,7 @@ and mixed anchor same-speaker relations are outliers and cannot rewrite a path.
 Attempt 21 executed architecture v6's two-pass, cross-fitted global path audit:
 
 ```bash
-.build/release/mask-diarization-benchmark continue-moss-global-path-audit \
+.build/release/milk-transcribe-diarization-benchmark continue-moss-global-path-audit \
   --config experiments/moss_speaker_path_1h_5plus_20260723/configs/development.json \
   --architecture-config experiments/moss_speaker_path_1h_5plus_20260723/configs/architecture_v7.json \
   --audio experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/artifacts/development_multichannel/channel_0.wav \
@@ -506,7 +506,7 @@ Attempt 22 executed architecture v7. Each MOSS call prepended 21 cross-fitted pa
 anchors to one exact uninterrupted 2,700-second source context:
 
 ```bash
-.build/release/mask-diarization-benchmark continue-moss-anchored-context-path \
+.build/release/milk-transcribe-diarization-benchmark continue-moss-anchored-context-path \
   --config experiments/moss_speaker_path_1h_5plus_20260723/configs/development.json \
   --architecture-config experiments/moss_speaker_path_1h_5plus_20260723/configs/architecture_v8.json \
   --audio experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/artifacts/development_multichannel/channel_0.wav \
@@ -577,7 +577,7 @@ context. The architecture config SHA-256 before inference is
 `522c4424bcb85f7adeac0f28290a390143e0c59d4ee0ad1dada55b50882e2f99`.
 
 ```bash
-.build/release/mask-diarization-benchmark continue-moss-anchored-context-path \
+.build/release/milk-transcribe-diarization-benchmark continue-moss-anchored-context-path \
   --config experiments/moss_speaker_path_1h_5plus_20260723/configs/development.json \
   --architecture-config experiments/moss_speaker_path_1h_5plus_20260723/configs/architecture_v9.json \
   --audio experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/artifacts/development_multichannel/channel_0.wav \

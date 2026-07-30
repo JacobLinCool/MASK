@@ -4,6 +4,6 @@
 /Package.swift @JacobLinCool
 /Package.resolved @JacobLinCool
 /Makefile @JacobLinCool
-/Apps/Mask/project.yml @JacobLinCool
-/Apps/Mask/MaskApp/Info.plist @JacobLinCool
-/Apps/Mask/MaskApp/Mask.entitlements @JacobLinCool
+/Apps/MilkTranscribe/project.yml @JacobLinCool
+/Apps/MilkTranscribe/MilkTranscribeApp/Info.plist @JacobLinCool
+/Apps/MilkTranscribe/MilkTranscribeApp/MilkTranscribe.entitlements @JacobLinCool

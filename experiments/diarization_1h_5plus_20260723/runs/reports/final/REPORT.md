@@ -20,7 +20,7 @@
 
 ## Primary Result
 
-MASK-gated attribution scores only known, single-speaker reference speech outside
+MILK Transcribe-gated attribution scores only known, single-speaker reference speech outside
 the frozen collar. Timeline gaps are filled using the same nearest-speaker rule as
 production fusion.
 
@@ -49,7 +49,7 @@ production fusion.
 
 ## Interpretation
 
-The primary result does not meet the frozen acceptance criterion. MASK cannot be claimed to achieve 95% speaker attribution accuracy from this validation.
+The primary result does not meet the frozen acceptance criterion. MILK Transcribe cannot be claimed to achieve 95% speaker attribution accuracy from this validation.
 The metric conditions on known speech timestamps, matching the architecture where
 MOSS supplies timestamps. DER is reported separately so this condition cannot hide
 standalone speech-detection errors.

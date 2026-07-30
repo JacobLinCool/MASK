@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Shared build, bundle, and signature validation for MASK.
+# Shared build, bundle, and signature validation for MILK Transcribe.
 
-APP_NAME="Mask"
-APP_DISPLAY_NAME="MASK"
+APP_NAME="MILK Transcribe"
+APP_DISPLAY_NAME="MILK Transcribe"
 # shellcheck disable=SC2034 # Used by scripts that source this shared file.
-ARTIFACT_PREFIX="MASK"
+ARTIFACT_PREFIX="MILK Transcribe"
 APP_CATEGORY="public.app-category.productivity"
-SCHEME="Mask"
-PROJECT="Apps/Mask/Mask.xcodeproj"
-DEFAULT_BUNDLE_ID="dev.jacoblincool.mask"
+SCHEME="MilkTranscribe"
+PROJECT="Apps/MilkTranscribe/MilkTranscribe.xcodeproj"
+DEFAULT_BUNDLE_ID="com.jacoblincool.MilkTranscribe"
 BUNDLE_ID="${BUNDLE_ID:-$DEFAULT_BUNDLE_ID}"
 XCODEGEN_REQUIRED_VERSION="2.45.4"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_DIR="$ROOT_DIR/Apps/Mask"
-ENTITLEMENTS_PATH="$APP_DIR/MaskApp/Mask.entitlements"
+APP_DIR="$ROOT_DIR/Apps/MilkTranscribe"
+ENTITLEMENTS_PATH="$APP_DIR/MilkTranscribeApp/MilkTranscribe.entitlements"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$1"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$1" >&2; }
@@ -79,7 +79,7 @@ ensure_project() {
   # Xcode its own copy of the repository lockfile so release builds can refuse
   # dependency re-resolution.
   local resolved_dir
-  resolved_dir="$APP_DIR/Mask.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+  resolved_dir="$APP_DIR/MilkTranscribe.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
   mkdir -p "$resolved_dir"
   cp "$ROOT_DIR/Package.resolved" "$resolved_dir/Package.resolved"
 }
@@ -180,13 +180,13 @@ validate_app_metadata() {
   architectures="$(lipo -archs "$app/Contents/MacOS/$APP_NAME")" \
     || fail "could not inspect app architecture"
   [ "$architectures" = "arm64" ] \
-    || fail "MASK releases must contain exactly arm64; found: $architectures"
+    || fail "MILK Transcribe releases must contain exactly arm64; found: $architectures"
 
   [ -f "$app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ] \
     || fail "app is missing the MLX Metal library"
-  [ -f "$app/Contents/Resources/MASK_MaskServer.bundle/Contents/Resources/Resources/openapi.json" ] \
+  [ -f "$app/Contents/Resources/MilkTranscribe_MilkTranscribeServer.bundle/Contents/Resources/Resources/openapi.json" ] \
     || fail "app is missing the HTTP API schema"
-  [ -f "$app/Contents/Resources/MASK_MaskServer.bundle/Contents/Resources/Resources/docs.html" ] \
+  [ -f "$app/Contents/Resources/MilkTranscribe_MilkTranscribeServer.bundle/Contents/Resources/Resources/docs.html" ] \
     || fail "app is missing the HTTP API documentation"
 }
 

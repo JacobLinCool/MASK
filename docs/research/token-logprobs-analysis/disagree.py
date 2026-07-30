@@ -13,7 +13,7 @@ from analyze import load_rttm, dominant_speaker, parse_labels, max_weight_map
 from pyannote.audio import Inference, Model
 from pyannote.core import Segment
 
-BASE = "/Users/jacoblincool/Documents/GitHub/MASK/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio/aishell4_r002_holdouts"
+BASE = "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio/aishell4_r002_holdouts"
 SC = os.path.dirname(os.path.abspath(__file__))
 CONF, FIT_MIN_DUR = 0.9, 1.5
 

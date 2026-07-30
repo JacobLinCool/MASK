@@ -93,7 +93,7 @@ def download(url: str, destination: Path) -> dict[str, object]:
     os.close(descriptor)
     temporary = Path(temporary_name)
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "MASK-research/1"})
+        request = urllib.request.Request(url, headers={"User-Agent": "MILK Transcribe-research/1"})
         with urllib.request.urlopen(request, timeout=120) as response, temporary.open(
             "wb"
         ) as output:

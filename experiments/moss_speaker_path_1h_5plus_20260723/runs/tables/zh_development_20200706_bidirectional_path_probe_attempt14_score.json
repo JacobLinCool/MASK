@@ -74,11 +74,11 @@
     "scoredReferenceSeconds" : 2781.59
   },
   "experimentId" : "moss_speaker_path_1h_5plus_20260723",
-  "inferenceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/moss_speaker_path_1h_5plus_20260723/runs/raw/records/zh_development_20200706_bidirectional_path_probe_attempt14.json",
+  "inferenceRawPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/moss_speaker_path_1h_5plus_20260723/runs/raw/records/zh_development_20200706_bidirectional_path_probe_attempt14.json",
   "inferenceRawSHA256" : "95e4c697597e18766b183ef58eb9ed9394ec49d49e0a8ef1a6ef043835703b19",
   "pipelineStage" : "bidirectional-speaker-path-development-probe-v1",
   "referenceAvailableAtInference" : false,
-  "referenceRTTMPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/artifacts/ground_truth/aishell4_final_holdout_1h_7spk.rttm",
+  "referenceRTTMPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/raw/artifacts/ground_truth/aishell4_final_holdout_1h_7spk.rttm",
   "referenceRTTMSHA256" : "ae699270ea843ca24cac48a55bebd756d2811842648501eeb6946c7d6d35ea51",
   "runId" : "zh_development_20200706_bidirectional_path_probe",
   "schemaVersion" : 1,

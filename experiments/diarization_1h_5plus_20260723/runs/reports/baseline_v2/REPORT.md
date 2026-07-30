@@ -17,7 +17,7 @@
 
 ## Primary Result
 
-MASK-gated attribution scores only known, single-speaker reference speech outside
+MILK Transcribe-gated attribution scores only known, single-speaker reference speech outside
 the frozen collar. Timeline gaps are filled using the same nearest-speaker rule as
 production fusion.
 

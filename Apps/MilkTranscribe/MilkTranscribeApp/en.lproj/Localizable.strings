@@ -1,0 +1,764 @@
+/* Navigation */
+"即時錄音" = "Live Recording";
+"人物" = "People";
+"場景" = "Scenes";
+"統計" = "Statistics";
+"任務" = "Jobs";
+"錄音庫" = "Recordings";
+"轉錄音訊檔" = "Transcribe Audio File";
+"找不到錄音" = "No Recordings Found";
+"選擇或匯入錄音" = "Select or Import a Recording";
+"點右上角「轉錄音訊檔」開始" = "Choose “Transcribe Audio File” in the top-right corner to begin.";
+"發生問題" = "Something Went Wrong";
+"好" = "OK";
+
+/* Common actions */
+"取消" = "Cancel";
+"儲存" = "Save";
+"建立" = "Create";
+"刪除" = "Delete";
+"放棄" = "Discard";
+"名稱" = "Name";
+"完成" = "Done";
+"失敗" = "Failed";
+"已取消" = "Canceled";
+"排隊中" = "Queued";
+
+/* Live recording */
+"開始說話就會出現逐字稿" = "Start speaking to see the transcript.";
+"即時轉錄" = "Live Transcription";
+"按下錄音，說完一句話（語意斷句）就會轉錄一段" = "Press Record. MILK Transcribe transcribes each completed thought as you speak.";
+"音訊來源" = "Audio Source";
+"（無場景）" = "(No Scene)";
+"掛上場景後，即時語者辨識優先比對場景成員，存檔的錄音也會歸入場景" = "When a scene is selected, live speaker identification prioritizes its members and saves the recording to that scene.";
+"停止並存檔" = "Stop & Save";
+"開始錄音" = "Start Recording";
+"轉錄中…" = "Transcribing…";
+"面對面情境：只收這台 Mac 的麥克風" = "In person: capture only this Mac’s microphone.";
+"只收系統播放的聲音（線上演講、影片）；首次使用需允許「系統音訊錄製」" = "System playback only, for online talks and videos. The first use requires System Audio Recording permission.";
+"線上會議：自己的聲音＋遠端與會者一起收；首次使用需允許「系統音訊錄製」" = "Online meetings: capture your microphone and remote participants together. The first use requires System Audio Recording permission.";
+"未開始" = "Not Started";
+"載入模型中…" = "Loading Models…";
+"聆聽中" = "Listening";
+"說話中" = "Speaking";
+"存檔中…" = "Saving…";
+"已存檔" = "Saved";
+"麥克風" = "Microphone";
+"系統音訊" = "System Audio";
+"麥克風＋系統音訊" = "Microphone + System Audio";
+"系統音訊錄製" = "System Audio Recording";
+"重新檢查" = "Check Again";
+"檢查" = "Check";
+"已允許" = "Allowed";
+"已拒絕" = "Denied";
+"尚未詢問" = "Not Requested";
+"未知" = "Unknown";
+"開啟系統設定" = "Open System Settings";
+"尚未允許系統音訊錄製，收不到系統播放的聲音。" = "System Audio Recording is not allowed, so MILK Transcribe cannot capture system playback.";
+"目前無法確認系統音訊錄製權限。" = "MILK Transcribe cannot currently determine System Audio Recording permission.";
+
+/* Recording detail */
+"尚無轉錄內容" = "No Transcript Yet";
+"此錄音還沒有完成的轉錄" = "This recording does not have a completed transcript.";
+"刪除「%@」？" = "Delete “%@”?";
+"刪除錄音" = "Delete Recording";
+"音訊副本、逐字稿與摘要會一併刪除；已建立的人物與聲紋保留。原始音訊檔不受影響。" = "The audio copy, transcript, and summaries will be deleted. Saved people and voiceprints remain, and the original audio file is unchanged.";
+"新增人物並指派" = "Create and Assign Person";
+"人物名稱" = "Person Name";
+"此語者的聲紋會記錄到新人物，之後的錄音可自動辨識。" = "This speaker’s voiceprint will be saved to the new person for automatic identification in future recordings.";
+"尚未辨識語者——先辨識才能把語者標成人物" = "Speakers have not been identified yet. Run identification before assigning people.";
+"辨識語者" = "Identify Speakers";
+"新增人物…" = "New Person…";
+"解除指派" = "Remove Assignment";
+"人工確認" = "Manually Confirmed";
+"自動辨識（相似度 %.2f）" = "Auto-identified (similarity %.2f)";
+"建議人選，點擊確認" = "Suggested person; click to confirm.";
+"未知語者，點擊指派" = "Unknown speaker; click to assign.";
+"（無）" = "(None)";
+"掛上場景後，語者辨識優先比對場景成員（場景會自動記住出現過的人）" = "Speaker identification prioritizes scene members. Scenes automatically remember people who appear.";
+"匯出" = "Export";
+"摘要" = "Summary";
+"生成會議紀錄、重點摘要或每人觀點" = "Generate meeting minutes, a TLDR, or per-speaker perspectives.";
+"重新辨識語者" = "Identify Speakers Again";
+"重新轉錄" = "Transcribe Again";
+"重新轉錄「%@」？" = "Transcribe “%@” Again?";
+"用目前引擎從頭重新轉錄；逐字稿與語者標注會全部重置（人物與聲紋保留）" = "Re-transcribe from scratch with the current engine. The transcript and speaker annotations are reset; people and voiceprints are kept.";
+"整條 pipeline 會從頭重跑：現有逐字稿（含人工編修的文字）、語者分群與指派都會重置。人物與聲紋保留，新結果會自動再比對。" = "The whole pipeline runs again from the start: the current transcript (including manual edits), speaker clusters, and assignments are reset. People and voiceprints are kept and will be matched automatically.";
+"無法建立重新轉錄任務：%@" = "Could not create re-transcription job: %@";
+"此錄音尚未辨識語者，點此執行高精度離線分析並比對人物" = "Run high-accuracy offline diarization and match speakers to people.";
+"重新執行完整語者分析與人物比對（會覆寫自動指派，人工指派保留）" = "Run full speaker analysis and person matching again. Automatic assignments are replaced; manual assignments are preserved.";
+"回到原始轉錄…" = "Back to the Raw Transcript…";
+"回到原始轉錄？" = "Back to the Raw Transcript?";
+"目前顯示會切回模型原始輸出；後處理與人工編修版本仍完整保留在處理歷程，可隨時切回或從任一版本重做。" = "The view switches back to the model’s raw output. The post-processed and manually edited versions stay intact in the processing history, so you can switch back or reprocess from any of them at any time.";
+
+/* Transcript processing history — the recovery path every destructive dialog points at */
+"處理歷程…" = "Processing History…";
+"逐字稿處理歷程" = "Transcript Processing History";
+"目前版本" = "Current";
+"設為目前版本" = "Make Current";
+"從這版重新處理" = "Reprocess from This Version";
+"沒有處理歷程" = "No Processing History";
+"更多" = "More";
+"匯出、場景、重新處理與刪除" = "Export, scene, reprocessing, and deletion";
+"匯出逐字稿" = "Export Transcript";
+"設定場景" = "Set Scene";
+"場景：%@" = "Scene: %@";
+"依自動設定重新處理" = "Reprocess with Automatic Settings";
+"自動後處理設定…" = "Automatic Post-Processing Settings…";
+"逐字稿處理" = "Transcript Processing";
+"%lld 段" = "%lld segments";
+"%lld 位語者" = "%lld speakers";
+"模型處理中…" = "Processing with Model…";
+"解碼音訊中" = "Decoding Audio";
+"轉錄中 %.0f%%" = "Transcribing %.0f%%";
+"高精度語者分析中" = "Running High-Accuracy Speaker Analysis";
+"辨識語者中" = "Identifying Speakers";
+"後處理中" = "Post-Processing";
+"任務失敗" = "Job Failed";
+"編輯文字" = "Edit Text";
+"跳到此處播放" = "Play from Here";
+"泳道" = "Lanes";
+"依標注" = "Annotated";
+"原始" = "Raw";
+"依標注：同一人物合併成一條泳道。原始：每個轉錄分段的語者各一條（分段轉錄時各段編號互不相通）。" = "Annotated: segments assigned to the same person share one lane. Raw: one lane per chunk-local speaker (labels are unrelated across transcription chunks).";
+"已人工編修" = "Manually Edited";
+"編輯片段 %@" = "Edit Segment %@";
+"原文：%@" = "Original: %@";
+"還原為未編修" = "Revert Edits";
+
+/* Summary */
+"模板" = "Template";
+"生成中…" = "Generating…";
+"逐字稿已更新，內容可能過期" = "The transcript changed; this summary may be outdated.";
+"複製 Markdown" = "Copy Markdown";
+"匯出 .md" = "Export .md";
+"重新生成" = "Regenerate";
+"還沒有「%@」" = "No “%@” yet";
+"使用 Codex 生成" = "Generate with Codex";
+"生成" = "Generate";
+"本地模型深度生成（約 2–4 分鐘；首次會下載約 8.5GB）" = "Generate in depth with the local model (about 2–4 minutes; first use downloads about 8.5 GB).";
+"開啟 Codex 並預填工作；請在 Codex 按下送出，進度會即時回到這裡" = "Open Codex with a prefilled task. Press Send in Codex; live progress will appear here.";
+"思考中" = "Thinking";
+"會議紀錄" = "Meeting Minutes";
+"重點摘要" = "TLDR";
+"每人觀點" = "Per-Speaker Perspectives";
+"決議、行動項目（含負責人）、待辦與下次議題" = "Decisions, action items with owners, follow-ups, and next topics";
+"三句話總結＋重點條列" = "A three-sentence summary plus key bullets";
+"每位發言者的立場、主要論點與提問" = "Each speaker’s position, main arguments, and questions";
+"內建 MLX 模型" = "Built-in MLX Model";
+"等待你在 Codex 按下送出…" = "Waiting for you to press Send in Codex…";
+
+/* People */
+"尚無人物" = "No People Yet";
+"在錄音的語者面板把 cluster 指派給人物後會出現在這裡" = "Assign a speaker cluster to a person in a recording to see them here.";
+"%lld 個聲紋樣本" = "%lld voiceprint samples";
+"%@ 個聲紋樣本" = "%@ voiceprint samples";
+"編輯名稱與配色…" = "Edit Name & Color…";
+"合併到…" = "Merge Into…";
+"聲紋空間" = "Voiceprint Space";
+"3D 視覺化：比較人物聲紋 embedding 的分布" = "A 3D view comparing each person’s voiceprint embedding distribution.";
+"編輯人物" = "Edit Person";
+"配色" = "Color";
+"自訂顏色" = "Custom Color";
+
+/* Voiceprint visualization */
+"計算 PCA 投影中…" = "Computing PCA Projection…";
+"全部視窗聲紋" = "All Voiceprint Windows";
+"入選聲紋樣本" = "Selected Voiceprint Samples";
+"centroid（比對代表點）" = "Centroid (Matching Representative)";
+"PCA 三軸保留 %.0f%% 變異" = "Three PCA axes preserve %.0f%% of variance";
+"沒有可視覺化的聲紋" = "No Voiceprints to Visualize";
+"選擇至少一位人物" = "Select at least one person.";
+"所選人物還沒有聲紋（先在錄音裡指派語者）" = "The selected people do not have voiceprints yet. Assign speakers in a recording first.";
+
+/* Scenes */
+"尚無場景" = "No Scenes Yet";
+"場景是反覆發生的情境（每週會議、某門課、Podcast）。把錄音放進場景，場景會自動記住出現過的人物，辨識語者時優先比對他們。" = "Scenes are recurring contexts such as a weekly meeting, a class, or a podcast. Add recordings to a scene and it automatically remembers participants, prioritizing them during speaker identification.";
+"%lld 段錄音" = "%lld recordings";
+"%@ 段錄音" = "%@ recordings";
+"選擇場景" = "Select a Scene";
+"左側選一個場景查看成員與錄音" = "Select a scene on the left to view its members and recordings.";
+"新增場景" = "New Scene";
+"名稱（例如：每週產品會議）" = "Name (for example, Weekly Product Meeting)";
+"場景會自動記住出現過的人物；第一段錄音會用全部人物辨識" = "Scenes automatically remember people who appear. The first recording is matched against everyone.";
+"重新命名場景" = "Rename Scene";
+"刪除場景「%@」？" = "Delete Scene “%@”?";
+"刪除場景" = "Delete Scene";
+"錄音與人物都會保留，只解除歸屬關係。" = "Recordings and people are preserved; only their scene association is removed.";
+"%lld 段錄音・%@" = "%lld recordings · %@";
+"%@ 段錄音・%@" = "%1$@ recordings · %2$@";
+"重新命名" = "Rename";
+"刪除場景（錄音與人物保留）" = "Delete the scene while keeping recordings and people.";
+"成員" = "Members";
+"預先加入" = "Add in Advance";
+"預先加入預期會出現的人（出現過的人會自動成為成員）" = "Add expected participants in advance. Anyone who appears becomes a member automatically.";
+"還沒有成員——把錄音放進場景並指派語者後，人物會自動出現在這裡" = "No members yet. Add a recording and assign speakers; people will appear here automatically.";
+"出現於 %lld 段錄音" = "Appeared in %lld recordings";
+"移除預加（出現過的成員無法移除）" = "Remove the advance membership. People who have appeared cannot be removed.";
+"錄音" = "Recordings";
+"加入錄音" = "Add Recording";
+"還沒有錄音——從上方「加入錄音」或在錄音頁掛上此場景" = "No recordings yet. Use “Add Recording” above or assign this scene from a recording.";
+"開啟錄音" = "Open Recording";
+"移出場景" = "Remove from Scene";
+"將 %@ 移出場景" = "Remove %@ from scene";
+
+/* Statistics */
+"每人發言量" = "Speaking Time by Person";
+"全部" = "All";
+"尚無人物統計" = "No Person Statistics Yet";
+"指派語者給人物後這裡會出現發言統計" = "Assign speakers to people to see speaking statistics here.";
+"轉錄總時長" = "Total Transcript Duration";
+"總字數" = "Total Characters";
+"錄音數" = "Recordings";
+"人物數" = "People";
+"分鐘" = "Minutes";
+"發言分鐘" = "Minutes Spoken";
+"%lld 字" = "%lld characters";
+"%@ 字" = "%@ characters";
+"%lld 錄音" = "%lld recordings";
+"%@ 錄音" = "%@ recordings";
+"%@ / %@" = "%1$@ / %2$@";
+"http://127.0.0.1:%@・API 文件 /docs" = "http://127.0.0.1:%@ · API Docs /docs";
+
+/* Jobs */
+"尚無任務" = "No Jobs Yet";
+"清除已完成" = "Clear Finished";
+"清除所有已完成、失敗與取消的任務" = "Clear all finished, failed, and canceled jobs";
+"轉錄" = "Transcription";
+"語者辨識" = "Speaker Identification";
+"解碼中" = "Decoding";
+"轉錄 %.0f%%" = "Transcribing %.0f%%";
+
+/* Settings */
+"一般" = "General";
+"後處理" = "Post-Processing";
+"模型" = "Models";
+"關於" = "About";
+"所有語言" = "All Languages";
+"智慧標點與斷句" = "Smart Punctuation & Segmentation";
+"支援中文、英文及其他語言；只整理標點與斷句，保留原本語言，不翻譯內容。" = "Works with English, Chinese, and other languages. It adjusts only punctuation and sentence breaks while preserving the original language.";
+"智慧格式化模型目前不可用；新錄音會保留原文，模型就緒後才會套用。" = "The smart formatting model is currently unavailable. New recordings keep the original text until the model is ready.";
+"智慧格式化需要先在「模型」分頁下載摘要與格式化模型。" = "Download the summary and formatting model from the Models tab to enable smart formatting.";
+"中文與 CJK" = "Chinese & CJK";
+"中文字體" = "Chinese Script";
+"保留原文" = "Keep Original";
+"簡體轉繁體（台灣用語）" = "Simplified to Traditional (Taiwan)";
+"繁體轉簡體" = "Traditional to Simplified";
+"CJK 與拉丁字元間加入空格" = "Add Spacing Between CJK and Latin Characters";
+"這兩項只會改動中文、日文、韓文與拉丁字元相鄰的內容；純英文逐字稿不受影響。" = "These options only affect Chinese script conversion and adjacent CJK/Latin characters. English-only transcripts are unchanged.";
+"自動套用" = "Apply Automatically";
+"每次匯入音訊或結束即時錄音後自動套用。變更不會改動既有逐字稿；可在錄音頁的「更多」選單依新設定重新處理。" = "Applied after importing audio or finishing a live recording. Changes do not alter existing transcripts; use More on a recording to reprocess it with the new settings.";
+"還原預設" = "Restore Defaults";
+"智慧標點" = "Smart Punctuation";
+"簡體轉繁體" = "Simplified to Traditional";
+"CJK／拉丁間距" = "CJK/Latin Spacing";
+"不自動處理，保留模型原文" = "No automatic processing; keep the model output";
+"套用順序：%@" = "Order: %@";
+"HTTP API（重啟 app 後生效）" = "HTTP API (Takes Effect After Restart)";
+"Bearer token（留空＝不驗證）" = "Bearer token (leave blank to disable authentication)";
+"產生" = "Generate";
+"目前狀態" = "Current Status";
+"API 文件" = "API Docs";
+"摘要生成" = "Summary Generation";
+"引擎" = "Engine";
+"語者辨識門檻" = "Speaker Identification Thresholds";
+"自動指派 ≥ %.2f" = "Auto-assign ≥ %.2f";
+"顯示建議 ≥ %.2f" = "Show suggestions ≥ %.2f";
+"實測參考：同一人跨錄音約 0.9+，同麥克風不同人約 0.48。" = "Observed reference: the same person across recordings is about 0.9 or higher; different people on the same microphone are about 0.48.";
+"完全離線，使用本機 MLX 模型；首次生成需下載約 8.5GB。" = "Fully offline with a local MLX model. The first generation downloads about 8.5 GB.";
+"不需下載摘要模型。會開啟 Codex 並把逐字稿交由你的 OpenAI/Codex 方案處理；音訊檔仍只留在 Mac。" = "No summary model download. MILK Transcribe opens Codex and sends the transcript through your OpenAI/Codex plan; the audio file remains on your Mac.";
+"模型狀態" = "Model Status";
+"未下載" = "Not Downloaded";
+"預先下載／載入全部模型" = "Download / Load All Models";
+"卸載模型（釋放記憶體）" = "Unload Models (Free Memory)";
+"首次使用會自動下載；MOSS 約 1.8GB，請耐心等候。閒置 30 分鐘自動卸載。" = "Models download automatically on first use. MOSS is about 1.8 GB. Models unload after 30 minutes of inactivity.";
+"完全原生的 macOS 轉錄與語者分割 app——Swift + MLX，無 Python。" = "A fully native macOS transcription and speaker diarization app, built with Swift and MLX—no Python.";
+"模型與套件致謝" = "Model & Package Credits";
+"OpenMOSS Team — 轉錄＋語者分割模型" = "OpenMOSS Team — transcription and speaker diarization model";
+"Prince Canuma（MIT）— MLX 音訊模型框架" = "Prince Canuma (MIT) — MLX audio model framework";
+"Community-1＋WeSpeaker 語者模型（FluidAudio 轉換）" = "Community-1 + WeSpeaker Speaker Models (FluidAudio Conversion)";
+"離線 segmentation、PLDA/VBx clustering 與語者 embedding；FluidAudio SDK（Apache 2.0）" = "Offline segmentation, PLDA/VBx clustering, and speaker embeddings; FluidAudio SDK (Apache 2.0)";
+"Pipecat（BSD-2-Clause）— 語意斷句" = "Pipecat (BSD-2-Clause) — semantic turn detection";
+"prism-ml（Apache 2.0）— 摘要與智慧格式化（Qwen3.6-27B 2-bit、thinking）" = "prism-ml (Apache 2.0) — summaries and smart formatting (Qwen3.6-27B 2-bit, thinking)";
+"Silero Team — 語音活動偵測" = "Silero Team — voice activity detection";
+"MIT / Apache 2.0 — 簡繁轉換" = "MIT / Apache 2.0 — Simplified/Traditional Chinese conversion";
+"Apple（MIT）— 陣列運算框架" = "Apple (MIT) — array computing framework";
+
+/* UX audit remediation — commands, accessibility, validation, and recovery */
+"%lld 位人物，PCA 三軸保留 %.0f%% 變異" = "%lld people; three PCA axes preserve %.0f%% of variance";
+"%lld 個聲紋視窗，其中 %lld 個入選為樣本" = "%lld voiceprint windows; %lld selected as samples";
+"3D 聲紋空間圖" = "3D Voiceprint Space Chart";
+"Bearer token（選填）" = "Bearer token (optional)";
+"MILK Transcribe 正在完成啟動設定，請稍候" = "MILK Transcribe is finishing startup. Please wait.";
+"Port 必須介於 1024–65535" = "Port must be between 1024 and 65535.";
+"下載中…可以先繼續，下載會在背景進行。" = "Downloading… You can continue while the download runs in the background.";
+"下載／載入全部模型" = "Download / Load All Models";
+"不可用" = "Unavailable";
+"人物動作" = "Person Actions";
+"優先使用遠端運算" = "Prefer Remote Compute";
+"允許" = "Allow";
+"全部任務" = "All Jobs";
+"刪除…" = "Delete…";
+"刪除人物" = "Delete Person";
+"刪除人物…" = "Delete Person…";
+"刪除錄音…" = "Delete Recording…";
+"匯出 Markdown" = "Export Markdown";
+"可用" = "Available";
+"合併" = "Merge";
+"套用" = "Apply";
+"尚未允許使用麥克風，錄不到你的聲音。" = "Microphone access is not allowed, so MILK Transcribe cannot record your voice.";
+"尚未存檔的音訊與即時逐字稿會永久刪除。" = "Unsaved audio and the live transcript will be permanently deleted.";
+"已就緒" = "Ready";
+"建議人選，尚待確認" = "Suggested person, awaiting confirmation";
+"找不到符合的任務" = "No Matching Jobs";
+"找不到符合的錄音" = "No Matching Recordings";
+"排隊中…" = "Queued…";
+"摘要模型尚未下載完成，可在「模型」分頁預先下載。" = "The summary model has not finished downloading. You can download it from the Models tab.";
+"播放位置" = "Playback Position";
+"放棄這段錄音？" = "Discard This Recording?";
+"放棄錄音" = "Discard Recording";
+"會永久清除已完成、失敗與取消的任務歷程；錄音、逐字稿與摘要不受影響。" = "This permanently clears completed, failed, and canceled job history. Recordings, transcripts, and summaries are unaffected.";
+"服務 URL（例如 https://compute.example.com/）" = "Service URL (for example, https://compute.example.com/)";
+"未下載 · 約 %@" = "Not Downloaded · About %@";
+"未知語者" = "Unknown Speaker";
+"本機" = "Local";
+"模型 repository@immutable-revision" = "Model repository@immutable-revision";
+"模型還在下載，第一段錄音的轉錄會等它完成。" = "Models are still downloading. The first transcription will wait for them to finish.";
+"檔案轉錄運算" = "File Transcription Compute";
+"正在儲存個人資料" = "Saving Your Profile";
+"正在準備 MILK Transcribe" = "Preparing MILK Transcribe";
+"正在準備 MILK Transcribe…" = "Preparing MILK Transcribe…";
+"每人發言量長條圖" = "Speaking Time by Person Bar Chart";
+"清除任務紀錄" = "Clear Job History";
+"片段動作" = "Segment Actions";
+"現在下載" = "Download Now";
+"發言時間 %@" = "Speaking time %@";
+"目前偏好：本機" = "Current Preference: Local";
+"相似度高於「自動指派」直接認定是同一人；介於兩者之間只顯示建議，等你確認。實測參考：同一人跨錄音約 0.9+，同麥克風不同人約 0.48。" = "A score above Auto-assign is accepted as the same person. Scores between the two thresholds appear as suggestions for you to confirm. Observed reference: the same person across recordings is about 0.9 or higher; different people on the same microphone are about 0.48.";
+"移除別稱" = "Remove Alias";
+"篩選任務" = "Filter Jobs";
+"系統設定" = "System Settings";
+"編輯片段" = "Edit Segment";
+"繼續錄音" = "Continue Recording";
+"複製 token" = "Copy Token";
+"複製錯誤訊息" = "Copy Error Message";
+"語音模型" = "Speech Models";
+"調整篩選或搜尋內容後再試一次" = "Adjust the filter or search and try again.";
+"請先在系統設定允許所選音訊來源" = "Allow the selected audio source in System Settings first.";
+"請輸入有效秒數；結束時間須大於開始時間且不可超過錄音全長 %@。" = "Enter valid times. The end must be after the start and no later than the recording length of %@.";
+"轉錄與摘要會在需要時自動下載模型；閒置 30 分鐘自動卸載以釋放記憶體。" = "Transcription and summaries download models when needed. Models unload after 30 minutes of inactivity to free memory.";
+"轉錄音訊檔…" = "Transcribe Audio File…";
+"逐字稿" = "Transcript";
+"這兩件事現在處理好，第一次錄音就不會卡住。都可以稍後再說。" = "Complete these now to keep your first recording moving. You can also do either one later.";
+"進行中" = "Active";
+"遠端" = "Remote";
+"遠端健康檢查或暖機失敗時，會在送出區塊前改用本機；執行中失敗時會丟棄該輪遠端暫存結果，從第一塊起以本機重跑整份轉錄。" = "If remote health checking or warm-up fails, MILK Transcribe switches to local before uploading chunks. If a remote run fails, MILK Transcribe discards its partial results and reruns the complete transcription locally from the first chunk.";
+"遠端服務可用" = "Remote Service Available";
+"遠端服務尚未完成模型準備" = "Remote Service Model Is Not Ready";
+"遠端轉錄" = "Remote Transcription";
+"重新生成摘要" = "Regenerate Summary";
+"錄下你自己的聲音" = "Record your voice";
+"錄下視訊會議另一端的聲音（選用）" = "Record the other side of a video call (optional)";
+"錄音權限" = "Recording Permissions";
+"長度 %@" = "Duration %@";
+"開始之前" = "Before You Begin";
+"關閉聲紋空間" = "Close Voiceprint Space";
+"關閉（任務中心仍保留這筆紀錄）" = "Dismiss (the job remains in Job History)";
+"需要下載" = "Download Required";
+"顯示錄音" = "Show Recording";
+"錄音操作" = "Recording";
+"顯示摘要" = "Show Summary";
+"隱藏摘要" = "Hide Summary";
+"搜尋錄音" = "Search Recordings";
+"搜尋任務" = "Search Jobs";
+"任務動作" = "Job Actions";
+"清除 %lld 筆任務紀錄？" = "Clear %lld Job Records?";
+"配色 %lld" = "Color %lld";
+"已選取" = "Selected";
+"未選取" = "Not Selected";
+"顯示 token" = "Show Token";
+"隱藏 token" = "Hide Token";
+"已複製 Markdown" = "Markdown Copied";
+"從場景移除 %@" = "Remove %@ from Scene";
+"釘選 %@" = "Pin %@";
+"取消釘選 %@" = "Unpin %@";
+"刪除詞彙 %@" = "Delete Vocabulary Term %@";
+
+/* UX audit remediation — surfaced errors */
+"儲存摘要引擎設定失敗：%@" = "Could not save the summary engine setting: %@";
+"儲存快速設定狀態失敗：%@" = "Could not save Quick Setup status: %@";
+"無法選取音訊檔：%@" = "Could not select the audio file: %@";
+"讀取場景內容失敗：%@" = "Could not load scene content: %@";
+"讀取詞彙表失敗：%@" = "Could not load the vocabulary list: %@";
+"讀取任務失敗：%@" = "Could not load jobs: %@";
+"清除任務紀錄失敗：%@" = "Could not clear job history: %@";
+"讀取統計失敗：%@" = "Could not load statistics: %@";
+"讀取設定失敗：%@" = "Could not load settings: %@";
+"讀取後處理設定失敗：%@" = "Could not load post-processing settings: %@";
+"讀取摘要失敗：%@" = "Could not load summaries: %@";
+"計算聲紋空間失敗：%@" = "Could not compute voiceprint space: %@";
+
+/* Model catalog */
+"轉錄＋語者分割（bf16，約 1.8GB）" = "Transcription + speaker diarization (bf16, about 1.8 GB)";
+"語音活動偵測（即時模式）" = "Voice activity detection (live mode)";
+"語意斷句（即時模式）" = "Semantic turn detection (live mode)";
+"高精度語者分析（FluidAudio）" = "High-Accuracy Speaker Analysis (FluidAudio)";
+"Community-1＋WeSpeaker＋PLDA/VBx（CoreML）" = "Community-1 + WeSpeaker + PLDA/VBx (Core ML)";
+"摘要與智慧格式化（Qwen3.6-27B 2-bit、支援思考，約 8.5GB）" = "Summaries and smart formatting (Qwen3.6-27B 2-bit, thinking, about 8.5 GB)";
+
+/* Errors and progress */
+"本機 HTTP server 尚未啟動" = "The local HTTP server has not started.";
+"無法開啟 Codex App" = "Could not open the Codex app.";
+"無法開啟 Codex App，請確認已安裝最新版 ChatGPT/Codex" = "Could not open Codex. Make sure the latest ChatGPT or Codex app is installed.";
+"HTTP server 啟動失敗：%@" = "Failed to start the HTTP server: %@";
+"讀取錄音列表失敗：%@" = "Failed to load recordings: %@";
+"刪除失敗：%@" = "Delete failed: %@";
+"指派失敗：%@" = "Assignment failed: %@";
+"無法建立轉錄任務：%@" = "Could not create the transcription job: %@";
+"無法建立辨識任務：%@" = "Could not create the identification job: %@";
+"無法建立後處理任務：%@" = "Could not create the post-processing job: %@";
+"無法儲存自動後處理設定：%@" = "Could not save automatic post-processing settings: %@";
+"找不到預設麥克風裝置" = "The default microphone device could not be found.";
+"找不到可用的麥克風輸入" = "No usable microphone input was found.";
+"無法建立 16kHz 轉換器" = "Could not create the 16 kHz converter.";
+"已有進行中的 session" = "A live session is already running.";
+"沒有進行中的 session" = "There is no active live session.";
+"存檔失敗：%@" = "Save failed: %@";
+"VAD 失敗：%@" = "Voice activity detection failed: %@";
+"turn 轉錄失敗：%@" = "Turn transcription failed: %@";
+"即時錄音 %@" = "Live Recording %@";
+"無法建立擷取裝置（%@）" = "Could not create the capture device (%@).";
+"無法建立音訊 IO（%@）" = "Could not create audio I/O (%@).";
+"擷取裝置啟動失敗（%@）" = "The capture device failed to start (%@).";
+"麥克風啟動失敗：%@" = "The microphone failed to start: %@";
+"載入模型中" = "Loading Model";
+"%.1f tokens/s・峰值 %.1fGB" = "%.1f tokens/s · %.1f GB peak";
+"App 重新啟動時中斷，請重新執行" = "Interrupted when the app restarted. Please run the job again.";
+"聲紋 %lld/%lld" = "Voiceprint %lld/%lld";
+"高精度語者分析 %lld/%lld" = "High-accuracy speaker analysis %lld/%lld";
+"高精度辨識出 %lld 位語者" = "High-accuracy analysis identified %lld speakers";
+"辨識出 %lld 位語者" = "Identified %lld speakers";
+"分出 %lld 組語者段，跨段由人物指派連結" = "Split into %lld speaker groups; link them across chunks by assigning people";
+"後處理 %lld/%lld" = "Post-processing %lld/%lld";
+"濃縮 %lld/%lld" = "Condensing %lld/%lld";
+"再濃縮（第 %lld 輪）" = "Condensing again (round %lld)";
+"彙整輸出" = "Assembling Output";
+"摘要引擎不可用（需要啟用 Apple Intelligence）" = "The summary engine is unavailable. Enable Apple Intelligence.";
+"此系統不支援 FoundationModels" = "Foundation Models are not supported on this system.";
+"找不到檔案：%@" = "File not found: %@";
+"音訊解碼失敗：%@" = "Audio decoding failed: %@";
+"轉錄引擎未回傳結果" = "The transcription engine returned no result.";
+"語者分析失敗：%@" = "Speaker analysis failed: %@";
+"離線 diarizer 未偵測到有效語音" = "The offline diarizer did not detect valid speech.";
+"離線 diarizer 缺少 speaker centroid" = "The offline diarizer returned an incomplete speaker centroid set.";
+"無法替每段文字對齊 speaker" = "Could not align every transcript segment to a speaker.";
+"speaker centroid 不完整" = "The speaker centroid set is incomplete.";
+"找不到任務：%@" = "Job not found: %@";
+"即時錄音：%@" = "Live recording: %@";
+"無法建立系統音訊擷取（%d）。請到「系統設定 → 隱私權與安全性 → 系統音訊錄製」允許 MILK Transcribe 錄製系統音訊。" = "Could not create system audio capture (%d). In System Settings, open Privacy & Security → System Audio Recording and allow MILK Transcribe to record system audio.";
+"無法建立擷取裝置（%d）" = "Could not create the capture device (%d).";
+"無法建立音訊 IO（%d）" = "Could not create audio I/O (%d).";
+"擷取裝置啟動失敗（%d）" = "The capture device failed to start (%d).";
+
+/* Onboarding */
+"歡迎使用 MILK Transcribe" = "Welcome to MILK Transcribe";
+"MILK Transcribe 在本機把錄音轉成逐字稿並辨識語者。先告訴我們你的名字和別人怎麼稱呼你——這些會成為辨識提示（hotword），讓模型一開始就把你的名字拼對。" = "MILK Transcribe transcribes and diarizes your recordings entirely on your device. Tell us your name and what others call you — these become recognition hints (hotwords) so the model spells your name right from the very first recording.";
+"你的名字" = "Your Name";
+"例如：林振可" = "e.g. Alex Chen";
+"別人可能怎麼稱呼你" = "What Others Call You";
+"別稱、綽號、英文名——這些較難拼的字最能看出效果" = "Nicknames, aliases, an English name — the harder-to-spell ones show the effect best.";
+"別稱（可留空）" = "Nickname (optional)";
+"新增別稱" = "Add Nickname";
+"略過" = "Skip";
+"下一步" = "Next";
+"設定完成！" = "All set!";
+"現在錄一段 10 秒自我介紹試試——說出你的名字，看看 MILK Transcribe 是不是一次就把它拼對了。" = "Now record a 10-second intro — say your name, and see whether MILK Transcribe spells it right the first time.";
+"稍後再說" = "Maybe Later";
+
+/* Scene vocabulary (hotwords) */
+"預設場景" = "Default Scene";
+"所有未歸入其他場景的錄音都屬於這裡。這裡的詞彙表對每段錄音都生效。" = "Every recording not assigned to another scene lives here. This scene's vocabulary applies to all of them.";
+"詞彙表" = "Vocabulary";
+"辨識提示（hotword）" = "Recognition hints (hotwords)";
+"啟用 %lld / %lld" = "Active %lld / %lld";
+"加入常出現的名字、術語、產品名——轉錄時餵給模型，讓它拼對這些字。" = "Add names, jargon, and product names that come up often — they are fed to the model during transcription so it spells them correctly.";
+"新增詞彙（例如：易用性評估）" = "Add a term (e.g. usability evaluation)";
+"加入" = "Add";
+"還沒有詞彙——加入的名字/術語會在下次轉錄時生效" = "No terms yet — anything you add takes effect on the next transcription.";
+"超出啟用上限——目前不會餵給模型，需要時可釘選拉回" = "Beyond the active limit — not fed to the model right now. Pin one to bring it back.";
+"取消釘選" = "Unpin";
+"釘選（永遠啟用）" = "Pin (always active)";
+
+/* Manual speaker editing */
+"改為語者" = "Change Speaker";
+"新增語者…" = "New Speaker…";
+"採用建議：%@" = "Use Suggestion: %@";
+"維持目前語者" = "Keep Current Speaker";
+"新增語者" = "New Speaker";
+"語者名稱（例如：訪客）" = "Speaker name (e.g. Guest)";
+"建立並指派" = "Create & Assign";
+"模型漏掉某位語者時可手動新增，並把這句話指派給他。" = "If the model missed a speaker, add one here and assign this line to them.";
+"替語者改名" = "Rename Speaker";
+"替語者改名…" = "Rename Speaker…";
+"還原自動標籤" = "Restore Automatic Label";
+"改名只影響顯示，重跑辨識不會覆寫。" = "Renaming only affects display; re-running identification will not overwrite it.";
+"語者由人工指定，重跑辨識不會改動" = "Speaker set manually; re-running identification will not change it.";
+"系統建議改成其他語者——右鍵可採用或維持" = "The system suggests a different speaker — right-click to accept or keep.";
+
+/* Manual override — rerun that preserves vs. discards manual work */
+"重新辨識語者（保留人工結果）" = "Re-identify Speakers (Keep My Changes)";
+"重跑語者辨識並捨棄人工結果…" = "Re-identify & Discard My Speaker Changes…";
+"重跑語者辨識並捨棄人工結果？" = "Re-identify and Discard Your Speaker Changes?";
+"捨棄人工結果並重跑" = "Discard & Re-identify";
+"依自動設定重新處理（保留人工編修）" = "Reprocess with Automatic Settings (Keep My Edits)";
+"重新處理並捨棄人工編修…" = "Reprocess & Discard My Edits…";
+"重新處理並捨棄人工編修？" = "Reprocess and Discard Your Edits?";
+"捨棄人工編修並重新處理" = "Discard Edits & Reprocess";
+"保留人工編修" = "Keep My Edits";
+"連人工編修一起清除" = "Clear My Edits Too";
+"再跑一次這個破壞性任務？" = "Run This Destructive Job Again?";
+"重跑並捨棄人工語者結果" = "Re-run & Discard Speaker Changes";
+"重跑並捨棄人工編修" = "Re-run & Discard Edits";
+"會清除且無法還原（語者結果沒有版本歷程）：" = "Will be cleared and cannot be restored (speaker results have no version history):";
+"・%lld 句人工指定的語者" = "· %lld lines with a manually assigned speaker";
+"・%lld 個人工新增或確認過的語者" = "· %lld manually added or confirmed speakers";
+"・%lld 個人工改過的語者名稱" = "· %lld manually renamed speakers";
+"・語者與人物的人工指派關係" = "· Manual speaker-to-person assignments";
+"保留：人物本身、聲紋樣本、逐字稿文字與其人工編修。" = "Kept: the people themselves, voiceprint samples, transcript text and your edits to it.";
+"你人工編修過的 %lld 句文字會被自動處理結果取代。\n\n捨棄的版本仍完整保留在「逐字稿處理歷程」，隨時可以切回。語者指派與人工改過的語者名稱不受影響。" = "The %lld lines you edited will be replaced by the automatic result.\n\nThe discarded version stays intact in Transcript Processing History and you can switch back at any time. Speaker assignments and renamed speakers are unaffected.";
+"你有 %lld 句人工編修過的文字。「保留人工編修」會把它們疊回原始轉錄上；「連人工編修一起清除」會讓它們從目前版本消失（但仍留在處理歷程，可以切回）。" = "You have %lld manually edited lines. “Keep My Edits” layers them back onto the raw transcript; “Clear My Edits Too” removes them from the current version (they stay in the processing history and can be restored).";
+"這個任務原本就設定成捨棄人工語者結果。人工指定的語者、人工新增與改名的語者、語者與人物的指派都會被清除，而且無法還原。逐字稿文字、人物與聲紋不受影響。" = "This job was configured to discard manual speaker results. Manually assigned speakers, manually added or renamed speakers, and speaker-to-person assignments will be cleared and cannot be restored. Transcript text, people and voiceprints are unaffected.";
+"這個任務原本就設定成捨棄人工編修的文字，自動結果會取代它們。被捨棄的版本仍完整保留在「逐字稿處理歷程」，隨時可以切回。" = "This job was configured to discard your edited text; the automatic result replaces it. The discarded version stays intact in Transcript Processing History and can be restored at any time.";
+"現有逐字稿（含你人工編修過的文字與整份版本歷程）與語者指派都會重置，無法還原。人物與聲紋保留。" = "The existing transcript — including your edited text and the entire version history — and all speaker assignments will be reset and cannot be restored. People and voiceprints are kept.";
+"整條 pipeline 會從頭重跑：現有逐字稿、你人工編修過的文字、整份「逐字稿處理歷程」以及語者分群與指派都會被刪除，無法還原。人物與聲紋保留，新結果會自動再比對。" = "The whole pipeline runs again from scratch: the existing transcript, your edited text, the entire Transcript Processing History, and all speaker clusters and assignments are deleted and cannot be restored. People and voiceprints are kept, and the new result is matched against them automatically.";
+"改名只影響顯示，重跑辨識不會覆寫（除非你明確選擇捨棄人工結果）。" = "Renaming only affects display. Re-running identification will not overwrite it unless you explicitly choose to discard manual results.";
+
+/* Job cancellation */
+"停止" = "Stop";
+"停止中…" = "Stopping…";
+"停止這個任務。已經寫入的結果不會被回復。" = "Stop this job. Results already written are not rolled back.";
+"取消任務失敗：%@" = "Could not cancel the job: %@";
+"停止「%@」" = "Stop “%@”";
+
+/* Segment timing */
+"調整時間範圍…" = "Adjust Time Range…";
+"調整片段時間" = "Adjust Segment Timing";
+"開始（秒）" = "Start (s)";
+"結束（秒）" = "End (s)";
+"錄音全長 %@" = "Recording length %@";
+"請輸入秒數，且結束時間要大於開始時間。" = "Enter seconds, and make the end time later than the start time.";
+"修改片段時間失敗：%@" = "Could not change the segment timing: %@";
+
+/* People */
+"編輯人物…" = "Edit Person…";
+"別稱" = "Nicknames";
+"別稱：%@" = "Nicknames: %@";
+"別名、綽號、英文名——這些字會成為錄音的辨識提示（hotword）" = "Aliases, nicknames, an English name — these become recognition hints (hotwords) for recordings.";
+"更新人物失敗：%@" = "Could not update the person: %@";
+
+/* Remote compute data egress */
+"連場景人物的姓名與別稱一起送出（提升辨識準確度）" = "Send scene member names and nicknames too (improves accuracy)";
+"關掉之後不會送出任何人名、別稱或詞彙表，但這些字的轉錄準確度會下降（hotword 對準確度是實測有效的）。" = "When off, no names, nicknames or vocabulary are sent, but accuracy for those words drops (hotwords measurably help).";
+"音訊會離開這台 Mac：整段錄音會以無損格式逐塊上傳到你設定的端點。" = "Audio leaves this Mac: the whole recording is uploaded losslessly, chunk by chunk, to the endpoint you configure.";
+"檢視會送出的內容…" = "Review What Gets Sent…";
+"已確認外送對象：%@" = "Confirmed destination: %@";
+"這些資料會離開這台 Mac" = "This data will leave this Mac";
+"目的地：%@" = "Destination: %@";
+"這個連線沒有加密（http）" = "This connection is not encrypted (http)";
+"資料送出去就收不回來。請確認你信任這個端點的營運者。" = "Once data is sent it cannot be taken back. Make sure you trust whoever runs this endpoint.";
+"實際會送出的詞彙（逐字）" = "Exact words that will be sent";
+"共 %lld 個詞。" = "%lld words in total.";
+"我了解，啟用遠端運算" = "I Understand — Enable Remote Compute";
+"原始音訊" = "Raw audio";
+"人物姓名與別稱" = "Person names and nicknames";
+"場景詞彙表" = "Scene vocabulary";
+"錄音識別碼與時間範圍" = "Recording identifier and time ranges";
+"你設定的 bearer token" = "The bearer token you configured";
+"整段錄音會以無損格式逐塊上傳，內容包含所有講過的話。" = "The whole recording is uploaded losslessly, chunk by chunk — everything that was said.";
+"場景成員的姓名與別稱會放進辨識提示，每一塊都會送出。" = "Scene member names and nicknames go into the recognition prompt and are sent with every chunk.";
+"場景詞彙表的啟用集會放進辨識提示，每一塊都會送出。" = "The active scene vocabulary goes into the recognition prompt and is sent with every chunk.";
+"錄音的內部識別碼與每塊的起訖秒數，用來讓伺服器去重。" = "The recording's internal identifier and each chunk's start/end seconds, used for server-side deduplication.";
+"只會送往這個端點，用來通過它的授權檢查。" = "Sent only to this endpoint, to pass its authorization check.";
+
+/* Live recording admission */
+"本機 GPU 正被其他工作佔用，錄音無法開始" = "The local GPU is busy with another job; recording cannot start";
+"即時轉錄與檔案轉錄／摘要共用同一顆 GPU，一次只能跑一件。等待逾時後就沒有再繼續等，避免你對著一個看似在錄、其實沒在動的畫面說話。" = "Live transcription shares one GPU with file transcription and summarization, and only one can run at a time. MILK Transcribe stops waiting after a timeout rather than leaving you talking to a screen that looks live but isn't.";
+"目前佔用者：%1$@（%2$@）。" = "Currently held by: %1$@ (%2$@). ";
+"改用遠端運算…" = "Use Remote Compute Instead…";
+"稍後再試" = "Try Again Later";
+"錄音 session 在開始前就結束了，請再試一次" = "The recording session ended before it started. Please try again.";
+
+/* Error surfacing */
+"讀取人物失敗：%@" = "Could not load people: %@";
+"讀取語者失敗：%@" = "Could not load speakers: %@";
+"讀取逐字稿失敗：%@" = "Could not load the transcript: %@";
+"讀取處理歷程失敗：%@" = "Could not load the processing history: %@";
+"讀取目前文字版本失敗：%@" = "Could not load the current text version: %@";
+"讀取人工編修統計失敗：%@" = "Could not load manual-edit statistics: %@";
+"讀取任務狀態失敗：%@" = "Could not load job status: %@";
+"讀取場景失敗：%@" = "Could not load scenes: %@";
+"儲存編修失敗：%@" = "Could not save your edit: %@";
+"無法記錄外送確認：%@" = "Could not record your data-egress confirmation: %@";
+"任務已取消" = "Job canceled";
+"解除指派失敗：%@" = "Could not remove the assignment: %@";
+"建立你的人物資料失敗：%@" = "Could not create your person profile: %@";
+"新增場景失敗：%@" = "Could not create the scene: %@";
+"重新命名場景失敗：%@" = "Could not rename the scene: %@";
+"刪除場景失敗：%@" = "Could not delete the scene: %@";
+"加入場景成員失敗：%@" = "Could not add the scene member: %@";
+"移除場景成員失敗：%@" = "Could not remove the scene member: %@";
+"變更錄音場景失敗：%@" = "Could not change the recording's scene: %@";
+"新增詞彙失敗：%@" = "Could not add the term: %@";
+"更新詞彙失敗：%@" = "Could not update the term: %@";
+"刪除詞彙失敗：%@" = "Could not delete the term: %@";
+"刪除人物失敗：%@" = "Could not delete the person: %@";
+"合併人物失敗：%@" = "Could not merge the people: %@";
+"儲存設定失敗：%@" = "Could not save the setting: %@";
+"讀取遠端運算設定失敗：%@" = "Could not load remote compute settings: %@";
+"補齊人物配色失敗：%@" = "Could not finish assigning person colors: %@";
+"建立預設場景失敗：%@" = "Could not create the default scene: %@";
+"讀取摘要引擎設定失敗：%@" = "Could not load summary engine settings: %@";
+"讀取自動後處理設定失敗：%@" = "Could not load automatic post-processing settings: %@";
+"讀取首次設定狀態失敗：%@" = "Could not load onboarding status: %@";
+"清理孤兒音訊檔失敗：%@" = "Could not clean up orphaned audio files: %@";
+"無法讀取錄音波形；音訊仍可播放：%@" = "Could not load the recording waveform; audio playback is still available: %@";
+"讀取執行中任務失敗：%@" = "Could not load running jobs: %@";
+"讀取最近失敗任務失敗：%@" = "Could not load recent failed jobs: %@";
+"讀取失敗任務失敗：%@" = "Could not load the failed job: %@";
+"同步任務狀態失敗：%@" = "Could not synchronize job status: %@";
+"找不到摘要任務" = "The summary job could not be found.";
+"讀取摘要任務失敗：%@" = "Could not load the summary job: %@";
+"無法開啟 Codex App，且無法結束摘要任務：%@" = "Could not open Codex, and could not close the summary job: %@";
+
+/* Startup failure alert */
+"MILK Transcribe 無法啟動" = "MILK Transcribe could not start.";
+"啟動時發生錯誤：%@" = "An error occurred during startup: %@";
+"資料庫位置：%@" = "Database location: %@";
+"請確認磁碟空間足夠且資料夾可寫入。若資料庫檔案已損壞，可先手動把它移到其他位置再重新啟動；MILK Transcribe 不會自動刪除或搬移你的資料。" = "Make sure there is enough disk space and the folder is writable. If the database file is damaged, move it to another location manually and relaunch. MILK Transcribe never deletes or moves your data automatically.";
+"在 Finder 中顯示" = "Show in Finder";
+"結束 MILK Transcribe" = "Quit MILK Transcribe";
+"遠端運算 URL 無效" = "The remote compute URL is invalid.";
+
+/* Quit while a live recording is running */
+"錄音還在進行中，要先停止並存檔嗎？" = "A recording is in progress. Do you want to stop and save it before quitting?";
+"放棄並結束" = "Discard & Quit";
+
+/* Playback and recording status */
+"播放" = "Play";
+"暫停" = "Pause";
+"錄音中" = "Recording";
+"%@失敗" = "%@ Failed";
+"%@失敗，長度 %@" = "%@ failed, duration %@";
+
+/* Recording detail */
+"此錄音還沒有完成的轉錄，可以重新執行轉錄來產生逐字稿" = "This recording does not have a completed transcript yet. Run transcription to generate one.";
+"這是即時錄音，這是唯一的音訊檔：音訊、逐字稿與摘要刪除後無法復原；人物與聲紋保留。" = "This is a live recording and this is its only audio file: the audio, transcript, and summaries cannot be recovered after deletion. Saved people and voiceprints remain.";
+"重新轉錄…" = "Transcribe Again…";
+"語者由人工指定" = "Speaker set manually";
+"有語者建議待確認" = "Speaker suggestion pending review";
+"匯出失敗：%@" = "Export failed: %@";
+"無法讀取錄音音訊：%@" = "Could not load the recording audio: %@";
+
+/* Failure banner and job retry */
+"詳情" = "Details";
+"收合" = "Collapse";
+"重試" = "Retry";
+"重試…" = "Retry…";
+"關閉失敗通知" = "Dismiss Failure Notification";
+"關閉（「任務」頁仍保留這筆紀錄）" = "Dismiss (the job remains in Jobs)";
+"轉錄音訊檔或重跑辨識後，任務進度會顯示在這裡" = "Job progress appears here after you transcribe an audio file or rerun identification.";
+
+/* Segment timing entry — "結束" also serves the startup alert's quit button (single key); English follows the timing surface */
+"開始" = "Start";
+"結束" = "End";
+"0:00.00" = "0:00.00";
+"請輸入時間，可用秒數（如 4052.37）或時鐘格式（如 1:07:32.50）；結束時間須大於開始時間且不可超過錄音全長 %@。" = "Enter times as seconds (e.g. 4052.37) or clock time (e.g. 1:07:32.50). The end must be after the start and no later than the recording length of %@.";
+
+/* Manual-edit failure surfacing */
+"變更語者失敗：%@" = "Could not change the speaker: %@";
+"處理建議失敗：%@" = "Could not resolve the suggestion: %@";
+"改名失敗：%@" = "Could not rename the speaker: %@";
+"新增語者失敗：%@" = "Could not add the speaker: %@";
+"無法切換文字版本：%@" = "Could not switch the text version: %@";
+
+/* Settings — HTTP API token */
+"取代現有 token？" = "Replace Existing Token?";
+"產生新 token" = "Generate New Token";
+"舊 token 不會保留；app 重啟後，現有的 API 用戶端將無法再存取。" = "The old token will not be kept; existing API clients will lose access after the app restarts.";
+"顯示" = "Show";
+"隱藏" = "Hide";
+
+/* Settings — remote compute and model downloads */
+"尚未套用" = "Not Applied Yet";
+"目前偏好：遠端" = "Current Preference: Remote";
+"遠端不可用：%@" = "Remote unavailable: %@";
+"原因不明" = "unknown reason";
+"尚需下載約 %@。" = "About %@ left to download.";
+
+/* Scenes — deletion and vocabulary undo */
+"無法載入場景" = "Could Not Load Scenes";
+"錄音會回到預設場景，人物不受影響；此場景的詞彙表（%lld 筆）與預先加入名單會一併刪除，無法還原。" = "Recordings return to the default scene and people are unaffected. This scene's vocabulary (%lld terms) and pre-added member list will be deleted permanently — this cannot be undone.";
+"錄音會回到預設場景，人物不受影響；此場景的詞彙表與預先加入名單會一併刪除，無法還原。" = "Recordings return to the default scene and people are unaffected. This scene's vocabulary and pre-added member list will be deleted permanently — this cannot be undone.";
+"刪除場景（詞彙表與預先加入名單將一併刪除）" = "Delete the scene (its vocabulary and pre-added member list will also be deleted).";
+"僅顯示最近 20 段——更早的錄音請在錄音頁掛上場景" = "Showing the 20 most recent recordings — assign older ones from the recording page.";
+"開啟錄音 %@" = "Open Recording %@";
+"已刪除「%@」" = "Deleted “%@”";
+"復原" = "Undo";
+"復原詞彙失敗：%@" = "Could not restore the term: %@";
+
+/* People — deletion, merge, aliases */
+"載入人物失敗" = "Could Not Load People";
+"在錄音的語者面板把語者指派給人物後會出現在這裡" = "Assign a speaker to a person in a recording to see them here.";
+"%lld 個聲紋樣本會一併刪除，之後無法再自動認出這個人。各段錄音中指向他的語者會變回未指派；逐字稿與語者分群不受影響。此操作無法復原。" = "%lld voiceprint samples will also be deleted, and this person can no longer be recognized automatically. Speakers assigned to them in each recording revert to unassigned; transcripts and speaker clusters are unaffected. This cannot be undone.";
+"把「%@」合併到「%@」？" = "Merge “%1$@” Into “%2$@”?";
+"「%@」的 %lld 個聲紋樣本與所有語者指派都會移到「%@」，接著「%@」會被刪除。此操作無法復原。" = "The %2$lld voiceprint samples and all speaker assignments of “%1$@” will move to “%3$@”, then “%4$@” will be deleted. This cannot be undone.";
+"移除空白別稱欄" = "Remove Empty Alias Field";
+"移除別稱「%@」" = "Remove Alias “%@”";
+
+/* Person colors */
+"藍" = "Blue";
+"橘" = "Orange";
+"綠" = "Green";
+"紅" = "Red";
+"紫" = "Purple";
+"青" = "Teal";
+"黃" = "Yellow";
+"粉" = "Pink";
+"棕" = "Brown";
+"淺藍" = "Light Blue";
+
+/* Voiceprint space and statistics */
+"計算聲紋空間失敗" = "Could Not Compute Voiceprint Space";
+"重設視角" = "Reset View";
+"關閉" = "Close";
+"已選取，%lld 個聲紋樣本" = "Selected, %lld voiceprint samples";
+"未選取，%lld 個聲紋樣本" = "Not selected, %lld voiceprint samples";
+"載入統計中…" = "Loading Statistics…";
+"統計載入失敗" = "Could Not Load Statistics";
+"統計載入失敗，顯示的是先前的資料" = "Statistics failed to load; showing previously loaded data";
+
+/* Timeline */
+"未歸屬" = "Unassigned";
+"縮小時間軸" = "Zoom out timeline";
+"放大時間軸" = "Zoom in timeline";
+"縮放時間軸（觸控板捏合，或 ⌘＋／⌘−）" = "Zoom the timeline (pinch on trackpad, or ⌘+ / ⌘−)";
+"波形檔格式無效：%@" = "Invalid waveform file format: %@";
+
+/* Summary drawer */
+"本地模型" = "Local Model";
+"本地摘要引擎不可用，無法生成摘要" = "The local summary engine is unavailable, so summaries cannot be generated.";
+"本機 HTTP server 尚未啟動，無法使用 Codex 生成——請到設定檢查連接埠" = "The local HTTP server has not started, so Codex generation is unavailable — check the port in Settings.";
+"打開設定" = "Open Settings";
+
+/* Live recording banners */
+"這一段轉錄失敗，錄音仍在進行。" = "This segment failed to transcribe; recording is still in progress.";
+"錄音已中止" = "Recording Stopped";
+"可按「開始錄音」重新開始。" = "Press “Start Recording” to record again.";
+"關閉錯誤訊息" = "Dismiss error message";
+
+/* Onboarding — model preparation */
+"正在檢查模型狀態" = "Checking Model Status";
+"返回" = "Back";
+"模型已下載，載入後即可開始使用。" = "The models are downloaded. Load them and you’re ready to go.";
+"載入模型" = "Load Models";
+"轉錄與語者辨識需要約 %@ 的模型。現在下載，或等第一次轉錄時自動下載。" = "Transcription and speaker identification need about %@ of models. Download now, or let the first transcription download them automatically.";

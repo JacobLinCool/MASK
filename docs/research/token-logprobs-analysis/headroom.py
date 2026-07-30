@@ -19,7 +19,7 @@ warnings.filterwarnings("ignore")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from evaluate import prepare
 
-B = "/Users/jacoblincool/Documents/GitHub/MASK/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio"
+B = "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/bilingual_speaker_activity_1h_5plus_20260723/runs/raw/artifacts/audio"
 SETS = [
     ("zh s01s02", "aishell_r002_s01s02.json",
      f"{B}/aishell4_r002_holdouts/rttm/aishell4-20200708-r002-s01-s02-first-hour.rttm",

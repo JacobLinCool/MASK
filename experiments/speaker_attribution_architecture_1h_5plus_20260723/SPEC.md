@@ -6,7 +6,7 @@
 
 ## Research Question / Claim
 
-Can MASK's recording-level multi-view speaker-attribution architecture achieve
+Can MILK Transcribe's recording-level multi-view speaker-attribution architecture achieve
 `mask_speaker_attribution_accuracy_v1 >= 0.95`, without rounding, on one previously unseen
 continuous 3,600-second recording containing at least five reference speakers?
 

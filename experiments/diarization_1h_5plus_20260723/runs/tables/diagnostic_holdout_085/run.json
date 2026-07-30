@@ -3,7 +3,7 @@
   "audioDurationSeconds" : 3600,
   "experimentId" : "diarization_1h_5plus_20260723",
   "inferenceWallSeconds" : 23.63644504547119,
-  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/diagnostic_holdout_085_attempt1.json",
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/raw/records/diagnostic_holdout_085_attempt1.json",
   "realTimeFactor" : 152.3071677265516,
   "runId" : "diagnostic_holdout_085",
   "schemaVersion" : 1,

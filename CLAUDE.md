@@ -1,15 +1,15 @@
-# MASK
+# MILK Transcribe
 
-本機端的錄音轉錄與語者辨識 app（macOS）。SPM package ＋ `Apps/Mask`（xcodegen 生成的薄殼 SwiftUI）。
+本機端的錄音轉錄與語者辨識 app（macOS）。SPM package ＋ `Apps/MilkTranscribe`（xcodegen 生成的薄殼 SwiftUI）。
 
 ## 建置
 
 ```sh
-make generate # 用 xcodegen 產生 Apps/Mask/Mask.xcodeproj
+make generate # 用 xcodegen 產生 Apps/MilkTranscribe/MilkTranscribe.xcodeproj
 make app      # 建 macOS app（generate + xcodebuild，Release）
 make run      # 建置並開啟 app
 make install  # 建置並安裝到 /Applications
-make cli      # 建 .build/release/mask（會自動補 mlx.metallib）
+make cli      # 建 .build/release/milk-transcribe（會自動補 mlx.metallib）
 make test     # swift test --force-resolved-versions --jobs 2（無 GPU、用 mock 引擎）
 make scripts  # 靜態驗證 scripts/、Info.plist、entitlements、workflows
 make check    # scripts + test + app，本機版的完整 CI gate
@@ -21,28 +21,28 @@ make package  # Developer ID 簽章／公證的發布產物
 
 `xcodebuild` 的輸出用管線接時退出碼會被吃掉——判斷成功要看 `** BUILD SUCCEEDED **`。
 
-在 MaskData／MaskCore 的 struct 加欄位後若 `swift test` 出現 SIGBUS/SIGSEGV 亂炸，
+在 MilkTranscribeData／MilkTranscribeCore 的 struct 加欄位後若 `swift test` 出現 SIGBUS/SIGSEGV 亂炸，
 那是 incremental build 的 layout 偏移，`rm -rf .build/arm64-apple-macosx/debug` 即解，
 不要去追程式碼。
 
 ## 架構
 
 ```
-MaskData    GRDB／schema／migrations／repositories（不依賴上層）
-MaskCore    domain 邏輯、pipeline、engine protocols、服務 facade（無 MLX）
-MaskEngine  唯一接觸 MLX / mlx-audio-swift / FluidAudio 的層
-MaskRemote  遠端轉錄 backend 的 client（FLAC 分塊上傳、SSE 解碼），無 MLX
-MaskServer  FlyingFox HTTP API
-MaskCLI     headless 驗證用
-Apps/Mask   SwiftUI 薄殼——UI 與 HTTP handler 都打 MaskServices facade
+MilkTranscribeData    GRDB／schema／migrations／repositories（不依賴上層）
+MilkTranscribeCore    domain 邏輯、pipeline、engine protocols、服務 facade（無 MLX）
+MilkTranscribeEngine  唯一接觸 MLX / mlx-audio-swift / FluidAudio 的層
+MilkTranscribeRemote  遠端轉錄 backend 的 client（FLAC 分塊上傳、SSE 解碼），無 MLX
+MilkTranscribeServer  FlyingFox HTTP API
+MilkTranscribeCLI     headless 驗證用
+Apps/MilkTranscribe   SwiftUI 薄殼——UI 與 HTTP handler 都打 MilkTranscribeServices facade
 
-MaskDiarizationBenchmarkKit  可重現的 diarization 評估（DER／最佳配對），依賴 MaskEngine
-MaskDiarizationBenchmark     上面那顆的 CLI 進入點
+MilkTranscribeDiarizationBenchmarkKit  可重現的 diarization 評估（DER／最佳配對），依賴 MilkTranscribeEngine
+MilkTranscribeDiarizationBenchmark     上面那顆的 CLI 進入點
 ```
 
-前後分離的原則：**UI 不直接碰 repository**，一律走 `MaskServices`，這樣 API 與 app 行為必然一致。
+前後分離的原則：**UI 不直接碰 repository**，一律走 `MilkTranscribeServices`，這樣 API 與 app 行為必然一致。
 
-`MaskEngineTests` 與 `MaskDiarizationBenchmarkTests` 都經由 `MaskEngine` 吃到 MLX，
+`MilkTranscribeEngineTests` 與 `MilkTranscribeDiarizationBenchmarkTests` 都經由 `MilkTranscribeEngine` 吃到 MLX，
 所以 `swift test` 一定會編整包 MLX（Cmlx 的 C++ TU ＋ metal shader）。CI 靠快取而不是
 靠拆 target 來吸收這個成本；本機第一次跑要有心理準備。
 
@@ -93,7 +93,7 @@ segments.textCurrent / textCurrentIsEdited
 | 隱含的自動流程（pipeline 續跑、背景重試、匯入後自動辨識……） | `.preserve` | 人工結果原封不動，自動結果只填補非人工的部分 |
 | 使用者明示按下重跑，且 UI 已取得破壞性確認 | `.overwrite` | 人工結果會被取代 |
 
-這條規則對**文字**與**語者**兩層都成立，型別是 `MaskData/ManualOverridePolicy.swift`
+這條規則對**文字**與**語者**兩層都成立，型別是 `MilkTranscribeData/ManualOverridePolicy.swift`
 （`preserve` / `overwrite`），rawValue 同時是 SQLite 欄位值、HTTP body 與 job payload
 的字面值。
 
@@ -109,7 +109,7 @@ segments.textCurrent / textCurrentIsEdited
    artifact 就完全復原；**語者層沒有 lineage，overwrite 不可逆**。文案與確認對話框
    要照這個差別分別寫。
 
-### 實作只有一個地方：`MaskData/SpeakerClusterCleanup.swift`
+### 實作只有一個地方：`MilkTranscribeData/SpeakerClusterCleanup.swift`
 
 語者層的兩句關鍵 SQL 集中在這裡，`SpeakerRepository` 上的同名方法只是薄包裝
 （舊文件提到的 `deleteNonManualClusters` / `assignSegmentsAuto` 已經單一化到這裡）：
@@ -185,11 +185,11 @@ segments.textCurrent / textCurrentIsEdited
 
 ## Agent 介面
 
-`.agents/skills/mask-api/SKILL.md` 是給外部 agent 的使用說明。
+`.agents/skills/milk-transcribe-api/SKILL.md` 是給外部 agent 的使用說明。
 `GET /v1/collections/:id/context` 一次交出整個場景（成員、詞彙表、實際送出的 prompt、
 所有錄音與逐字稿）——**刻意不做 server 端搜尋/過濾**，呼叫端自己用 jq 切。
 
-改動 API 時記得同步 `Sources/MaskServer/Resources/openapi.json`，
+改動 API 時記得同步 `Sources/MilkTranscribeServer/Resources/openapi.json`，
 完備性測試會檢查每條註冊路由都在 spec 內。
 
 ## 研究記錄

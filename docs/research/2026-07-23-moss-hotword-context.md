@@ -1,10 +1,10 @@
 # MOSS-Transcribe-Diarize 的 hot word 與 context 支援研究
 
-日期：2026-07-23。實驗環境：`~/experiments/`（M5 Pro、mlx-audio-swift `542fffa`，與 MASK `Package.resolved` pin 的 revision 相同）。
+日期：2026-07-23。實驗環境：`~/experiments/`（M5 Pro、mlx-audio-swift `542fffa`，與 MILK Transcribe `Package.resolved` pin 的 revision 相同）。
 
 ## TL;DR
 
-**模型原生支援，且實測有效。** MOSS-Transcribe-Diarize 是 audio-LLM，指令是 prompt 的一部分；官方文件提供 hotword recipe（在預設 prompt 後接「热词提示：…」／`Hotwords: …`）。實測：hotword 能修正專有名詞（「珍珠汉神户」→「京都和神户」）與人名（「吕浩乾」→「吕振可」），不在音檔中的 hotword **零幻覺注入**，時間戳與語者標籤格式不受影響。唯一的整合障礙在 mlx-audio-swift：MASK 使用的串流 API `generateStream` 把 `prompt: nil` 寫死，需要一個約 5 行的上游 PR（或暫時 fork）把 prompt 傳下去。
+**模型原生支援，且實測有效。** MOSS-Transcribe-Diarize 是 audio-LLM，指令是 prompt 的一部分；官方文件提供 hotword recipe（在預設 prompt 後接「热词提示：…」／`Hotwords: …`）。實測：hotword 能修正專有名詞（「珍珠汉神户」→「京都和神户」）與人名（「吕浩乾」→「吕振可」），不在音檔中的 hotword **零幻覺注入**，時間戳與語者標籤格式不受影響。唯一的整合障礙在 mlx-audio-swift：MILK Transcribe 使用的串流 API `generateStream` 把 `prompt: nil` 寫死，需要一個約 5 行的上游 PR（或暫時 fork）把 prompt 傳下去。
 
 ## 模型層事實（上游文件）
 
@@ -19,7 +19,7 @@
 
 - `buildPrompt(audioTokenCount:prompt:)`：自訂 prompt 非空就取代預設；若 prompt 內含 `<|audio_pad|>` 則整段直接當完整 chat template（可完全客製，包括 system prompt 與音訊前後的文字位置），否則包進標準模板：`system(You are a helpful assistant) → user(<audio>…</audio>\n{prompt}) → assistant`。
 - 非串流的 `generate(audio:maxTokens:…:prompt:)` **已公開支援 prompt**。
-- **MASK 用的 `generateStream(audio:generationParameters:)` 在內部呼叫 `generateSingleChunk` 時寫死 `prompt: nil`**（line 357）；`generateSingleChunk` 本身有 prompt 參數但在 `private extension` 內，外部不可及。
+- **MILK Transcribe 用的 `generateStream(audio:generationParameters:)` 在內部呼叫 `generateSingleChunk` 時寫死 `prompt: nil`**（line 357）；`generateSingleChunk` 本身有 prompt 參數但在 `private extension` 內，外部不可及。
 - 截至 2026-07-23 上游 main 仍未把 prompt 接進 `generateStream`（該檔最新 commit 是 #225 quantized KV cache）。
 - Swift 版預設 prompt 是官方中文 prompt 的英譯版；實測英文 prompt + `Hotwords:` 同樣有效。
 
@@ -40,18 +40,18 @@
 
 ### 已觀察的副作用（皆無害但需知道）
 
-- **字形跟隨**：正體 hotword 偶爾讓鄰近輸出整段切成正體（3 分鐘測試中 131–155s 一整塊變正體）。MASK 既有 opencc `s2twp` 後處理會統一，無實害。
+- **字形跟隨**：正體 hotword 偶爾讓鄰近輸出整段切成正體（3 分鐘測試中 131–155s 一整塊變正體）。MILK Transcribe 既有 opencc `s2twp` 後處理會統一，無實害。
 - **輕微 segmentation 變動**：prompt 改變會讓貪婪解碼路徑略變（一個 0.6s 的「国泰」backchannel 疊話段在 hotword 版被併掉；「阿勾达／阿高达」拼法漂移）。內容完整性不受影響。
 - 語意 context 描述（實驗 6）雖無修正力，但也沒破壞格式——prompt 前綴自由文字是安全的。
 
-## MASK 整合建議
+## MILK Transcribe 整合建議
 
 1. **上游 PR（首選）**：給 `generateStream` 加 `prompt: String? = nil`（或加進 `STTGenerateParameters`），內部傳給 `generateSingleChunk` 即可，~5 行。被接受前可短暫 fork 或用 `Package.swift` 指 local path。
-2. **MASK 端管線**：
+2. **MILK Transcribe 端管線**：
    - `TranscriptionOptions` 加 `hotwords: [String]`（也可留 `customPrompt: String?` 作進階逃生口）。
    - `MossTranscriber` 組 prompt：預設英文指令 + `Hotwords: ` + `joined(separator: ", ")`；空清單就不加後綴（維持現行為）。
    - 檔案模式逐塊與 live 模式逐 turn 都帶同一份 prompt（prefill 成本可忽略：10 個 hotword ≈ 數十 token）。
-3. **hotword 來源（MASK 的獨特優勢）**：場景（collection）成員的人名（衍生∪預加成員，辨識候選機制已有這份名單）＋場景層級自訂詞彙表（新 UI／API）。實驗 3、5 證明整份餵下去是安全的：在場的被修正、不在場的零污染。
+3. **hotword 來源（MILK Transcribe 的獨特優勢）**：場景（collection）成員的人名（衍生∪預加成員，辨識候選機制已有這份名單）＋場景層級自訂詞彙表（新 UI／API）。實驗 3、5 證明整份餵下去是安全的：在場的被修正、不在場的零污染。
 4. **保守上限**：官方未給上限；建議先 cap ~50 詞（128k context 技術上遠不止，但未驗證大清單的偏置品質）。
 5. **不要做的**：用背景描述取代逐字 hotword（實驗 6 無效）；用 prompt 要求繁體輸出（部分生效、不可靠，opencc 照留）。
 
@@ -71,7 +71,7 @@ swift build -c release --product mlx-audio-swift-stt   # metallib 已 colocated 
 
 ## 進度更新（2026-07-24）：fork 已實作兩個上游功能
 
-在本地 fork `JacobLinCool/mlx-audio-swift` 開了 branch **`feat/moss-prompt-and-logprobs`**（已 push），MASK 的 `Package.swift` 已改指這個 branch（`MaskEngine` 建置通過）。兩個功能都是**加法式、opt-in**，透過 `STTGenerateParameters` 走既有的 `generateStream(audio:generationParameters:)` 協定，不動簽名：
+在本地 fork `JacobLinCool/mlx-audio-swift` 開了 branch **`feat/moss-prompt-and-logprobs`**（已 push），MILK Transcribe 的 `Package.swift` 已改指這個 branch（`MilkTranscribeEngine` 建置通過）。兩個功能都是**加法式、opt-in**，透過 `STTGenerateParameters` 走既有的 `generateStream(audio:generationParameters:)` 協定，不動簽名：
 
 1. **prompt 接進 `generateStream`**：先前 `generateStream` 內部寫死 `prompt: nil`，客製 prompt（hotword）只有非串流 `generate()` 能用。現在 `STTGenerateParameters.prompt` 會一路傳到 `generateSingleChunk`。實測 `--stream --prompt "…Hotwords: 京都, 神户"` 成功修正「珍珠汉神户→京都和神户」。
 2. **top-K token logprobs**：`STTGenerateParameters.logprobsTopK > 0` 時，逐生成 token 擷取 top-K log-softmax（全 vocab），放進 `STTOutput.tokenLogprobs`（與 generated tokens 1:1 對齊）。因為 `[S01]` 解碼為 `[S`,`0`,`1`,`]`，speaker 選擇就是「`[S0` 後那個數字位」對數字 token 的分布——near-tie（如 `1`=S01 vs `2`=S02）即代表兩位聲學相近的 speaker。關閉時零成本。
@@ -80,4 +80,4 @@ swift build -c release --product mlx-audio-swift-stt   # metallib 已 colocated 
 
 CLI：fork 的 `mlx-audio-swift-stt` 也加了 `--prompt` 與 `--logprobs-top-k`（JSON 輸出 `token_logprobs`）。
 
-**尚未做（follow-on，需產品決策）**：MASK 端消費——`TranscriptionOptions.hotwords`／`MossTranscriber` 組 prompt（場景成員人名＋詞彙表當來源）、以及讀 `tokenLogprobs` 做 speaker 分布調校。目前 fork 功能就緒、MASK 已可存取，但 MASK 尚未實際傳 hotword 或讀 logprobs。
+**尚未做（follow-on，需產品決策）**：MILK Transcribe 端消費——`TranscriptionOptions.hotwords`／`MossTranscriber` 組 prompt（場景成員人名＋詞彙表當來源）、以及讀 `tokenLogprobs` 做 speaker 分布調校。目前 fork 功能就緒、MILK Transcribe 已可存取，但 MILK Transcribe 尚未實際傳 hotword 或讀 logprobs。

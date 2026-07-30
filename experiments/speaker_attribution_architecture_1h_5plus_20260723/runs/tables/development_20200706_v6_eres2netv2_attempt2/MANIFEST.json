@@ -5,9 +5,9 @@
   "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
   "generatedAt" : "2026-07-22T20:50:37Z",
   "outputPaths" : [
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/run.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/metrics.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/speakers.json"
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2/speakers.json"
   ],
   "outputSHA256" : {
     "metrics.json" : "32eae1eceef99c45b7c5f3819b850d95e842048a6bd7742e3b8c24e793a54f78",
@@ -21,7 +21,7 @@
     "speakers" : 7
   },
   "schemaVersion" : 1,
-  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt2.json",
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt2.json",
   "sourceRawSHA256" : "223fb6680560a977189ce421f55f2164dbaa2d5c1b07af1c3d98bd03233965a8",
   "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/primary.json --raw experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt2.json --output-directory experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt2"
 }

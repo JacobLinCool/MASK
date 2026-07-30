@@ -31,8 +31,8 @@ playground.xcworkspace
 
 .build/
 
-# xcodegen 產物（用 Apps/Mask/project.yml 重新生成）
-Apps/Mask/Mask.xcodeproj/
+# xcodegen 產物（用 Apps/MilkTranscribe/project.yml 重新生成）
+Apps/MilkTranscribe/MilkTranscribe.xcodeproj/
 DerivedData/
 
 # Distribution packaging (generated atomically by scripts/package.sh)

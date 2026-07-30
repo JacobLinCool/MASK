@@ -5,9 +5,9 @@
   "experimentId" : "diarization_1h_5plus_20260723",
   "generatedAt" : "2026-07-22T19:01:28Z",
   "outputPaths" : [
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/run.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/metrics.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/speakers.json"
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085/speakers.json"
   ],
   "outputSHA256" : {
     "metrics.json" : "f053ee58edaf6131293a6ce6d6765be86faf0b376fcaf5cd41946d88fcefa8db",
@@ -21,7 +21,7 @@
     "speakers" : 6
   },
   "schemaVersion" : 1,
-  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_085_attempt1.json",
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_085_attempt1.json",
   "sourceRawSHA256" : "e8b04121f59977bfc1898deeb456889436e3555b53bd0c28690b52882a00157d",
   "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/diarization_1h_5plus_20260723/configs/primary.json --raw experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_085_attempt1.json --output-directory experiments/diarization_1h_5plus_20260723/runs/tables/calibration_085"
 }

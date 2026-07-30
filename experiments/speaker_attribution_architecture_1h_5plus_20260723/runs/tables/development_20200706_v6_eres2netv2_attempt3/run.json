@@ -1,7 +1,7 @@
 {
   "attemptId" : "3",
   "audioDurationSeconds" : 3600,
-  "engineConfigPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/architecture_v6.json",
+  "engineConfigPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/architecture_v6.json",
   "engineConfigSHA256" : "59a2b42bb380423b95579e98fa6d937d5e585c5ff7e3604d82e6227dd829a289",
   "engineConfiguration" : {
     "accuracyDependentThreshold" : "false",
@@ -16,7 +16,7 @@
   },
   "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
   "inferenceWallSeconds" : 37.04183208942413,
-  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt3.json",
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt3.json",
   "realTimeFactor" : 97.1874174935273,
   "runId" : "development_20200706_attribution_v6_eres2netv2",
   "schemaVersion" : 1,

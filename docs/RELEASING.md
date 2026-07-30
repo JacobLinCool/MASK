@@ -1,6 +1,6 @@
-# Releasing MASK
+# Releasing MILK Transcribe
 
-MASK's direct-download release is an Apple Silicon `arm64` app distributed as
+MILK Transcribe's direct-download release is an Apple Silicon `arm64` app distributed as
 a Developer ID-signed, notarized, and stapled ZIP and DMG through GitHub
 Releases. A strict `vX.Y.Z` tag supplies `CFBundleShortVersionString`; the
 GitHub Actions run number supplies `CFBundleVersion`.
@@ -119,7 +119,7 @@ published.
 For a local notarized package, first create a notarytool profile:
 
 ```sh
-xcrun notarytool store-credentials mask-notary \
+xcrun notarytool store-credentials milk-transcribe-notary \
   --key /secure/path/AuthKey_KEYID.p8 \
   --key-id KEYID \
   --issuer ISSUER_ID
@@ -132,28 +132,28 @@ APPLE_TEAM_ID=ABCDE12345 \
 APP_VERSION=1.0.0 \
 BUILD_NUMBER=1 \
 SIGN_IDENTITY="Developer ID Application: NAME (ABCDE12345)" \
-NOTARY_PROFILE=mask-notary \
+NOTARY_PROFILE=milk-transcribe-notary \
   make package
 ```
 
 Successful distribution output contains:
 
 ```text
-dist/MASK-1.0.0-macOS-arm64.dmg
-dist/MASK-1.0.0-macOS-arm64.zip
+dist/MILK Transcribe-1.0.0-macOS-arm64.dmg
+dist/MILK Transcribe-1.0.0-macOS-arm64.zip
 dist/SHA256SUMS
 ```
 
 Verify GitHub provenance after downloading a release:
 
 ```sh
-gh attestation verify MASK-1.0.0-macOS-arm64.dmg \
+gh attestation verify MILK Transcribe-1.0.0-macOS-arm64.dmg \
   --repo JacobLinCool/MASK
 ```
 
 ## Scope
 
 This pipeline covers notarized GitHub direct downloads. It intentionally does
-not copy Resonance's Mac App Store job or App Sandbox entitlements: MASK's
+not copy Resonance's Mac App Store job or App Sandbox entitlements: MILK Transcribe's
 localhost server, file access, model storage, and audio capture require a
 separate App Store design and validation effort.

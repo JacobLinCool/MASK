@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, sign, notarize, and package MASK into dist/.
+# Build, sign, notarize, and package MILK Transcribe into dist/.
 #
 # Optional distribution credentials:
 #   SIGN_IDENTITY   Developer ID Application identity or SHA-1 hash

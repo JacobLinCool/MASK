@@ -5,9 +5,9 @@
   "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
   "generatedAt" : "2026-07-22T22:34:57Z",
   "outputPaths" : [
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/run.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/metrics.json",
-    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/speakers.json"
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1/speakers.json"
   ],
   "outputSHA256" : {
     "metrics.json" : "3d3f8faa880e1e5437a5f1012404d32e600192dff19ec131226b84f95f1b2d35",
@@ -21,7 +21,7 @@
     "speakers" : 7
   },
   "schemaVersion" : 1,
-  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/holdout_20200707_attribution_v6_eres2netv2_attempt1.json",
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MILK Transcribe/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/holdout_20200707_attribution_v6_eres2netv2_attempt1.json",
   "sourceRawSHA256" : "821c69cfa1491ca497d1175fe9dfd93508d4d95f3aefb667263bb0028882791b",
   "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/primary.json --raw experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/holdout_20200707_attribution_v6_eres2netv2_attempt1.json --output-directory experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/holdout_20200707_v6_eres2netv2_attempt1"
 }

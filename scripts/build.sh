@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and validate MASK. Usage: scripts/build.sh [Debug|Release]
+# Build and validate MILK Transcribe. Usage: scripts/build.sh [Debug|Release]
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common.sh

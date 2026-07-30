@@ -2,19 +2,19 @@
 
 ## Status: target architecture, not the shipping path
 
-**This document describes where speaker attribution is going, not what MASK currently
+**This document describes where speaker attribution is going, not what MILK Transcribe currently
 ships.** Read this section before treating anything below as a description of runtime
 behaviour.
 
 As of this revision:
 
-- **What ships**: `HybridSpeakerAttributionEngine` (`Sources/MaskEngine/`). It is the only
-  attribution engine instantiated in the product — `Apps/Mask/MaskApp/AppModel.swift`,
-  `Sources/MaskCLI/MaskCLI.swift`, and `Sources/MaskDiarizationBenchmarkKit/` all
+- **What ships**: `HybridSpeakerAttributionEngine` (`Sources/MilkTranscribeEngine/`). It is the only
+  attribution engine instantiated in the product — `Apps/MilkTranscribe/MilkTranscribeApp/AppModel.swift`,
+  `Sources/MilkTranscribeCLI/MilkTranscribeCLI.swift`, and `Sources/MilkTranscribeDiarizationBenchmarkKit/` all
   construct it directly. The README describes this path, and the README is accurate.
 - **What is described below**: the MOSS full-context speaker-path design.
   `MossFullContextSpeakerPathDiarizer` and the surrounding types in
-  `Sources/MaskEngine/MossSpeakerPathInference.swift` exist and compile, but the symbol is
+  `Sources/MilkTranscribeEngine/MossSpeakerPathInference.swift` exist and compile, but the symbol is
   **never instantiated anywhere in the repository**. That code is experimental and unwired.
 - The "previous production path is not the target architecture" paragraph in *Decision*
   refers to the Hybrid path. That paragraph states a design intent about the future; it is
@@ -34,7 +34,7 @@ shipped code.
 
 ## Decision
 
-Long-form diarization is one canonical MOSS-based inference path. MASK does not train a
+Long-form diarization is one canonical MOSS-based inference path. MILK Transcribe does not train a
 new diarization model and does not repair MOSS with a competing clustering backend.
 Instead, it preserves MOSS's strongest property—speaker consistency inside a long
 context—and supplies the missing recording-length identity memory explicitly.
@@ -101,7 +101,7 @@ Every parsed segment keeps an occurrence ID and its source window. A local label
 ## 2. Same-label purity audit
 
 A MOSS local label is a hypothesis, not a promise that every occurrence under that label
-has the same speaker. MASK audits every occurrence before the label may become path
+has the same speaker. MILK Transcribe audits every occurrence before the label may become path
 evidence. A whole `(window, local label)` group is never accepted as one indivisible
 tracklet.
 
@@ -137,7 +137,7 @@ segment from validating itself or contaminating all later path decisions.
 
 ## 3. Same-audio overlap witnesses
 
-For each pair of overlapping windows, MASK constructs the duration matrix between their
+For each pair of overlapping windows, MILK Transcribe constructs the duration matrix between their
 local labels over the exact shared source-time interval. An injective assignment maps
 the two local rosters without treating the labels themselves as identities.
 
@@ -162,7 +162,7 @@ can correct an earlier ambiguous permutation.
 
 ## 4. MOSS identity montage
 
-Overlap cannot identify a speaker who is absent throughout the shared interval. MASK
+Overlap cannot identify a speaker who is absent throughout the shared interval. MILK Transcribe
 resolves this without training another model and without a similarity cutoff.
 
 For every unresolved path fragment, the montage builder selects multiple source-audio
@@ -229,7 +229,7 @@ feasible global paths induced by MOSS's overlap and montage label spaces.
 
 ## 6. Path-conditioned outlier re-audit and refinement
 
-After global paths are known, MASK projects every window occurrence into that identity
+After global paths are known, MILK Transcribe projects every window occurrence into that identity
 space and audits it again with stronger recording-global anchors. The second audit is
 also leave-one-out: the tested occurrence cannot contribute to the path anchors used to
 judge it.

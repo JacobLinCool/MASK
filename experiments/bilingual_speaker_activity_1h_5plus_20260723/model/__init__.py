@@ -1,4 +1,4 @@
-"""MASK global-memory EEND-VC experimental model.
+"""MILK Transcribe global-memory EEND-VC experimental model.
 
 Torch-heavy modules are deliberately not imported at package initialization so corpus
 validation and label generation stay runnable in a minimal standard-library environment.

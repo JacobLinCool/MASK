@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How good is speaker-label logprob as an ERROR DETECTOR?
 
-If a reviewer only inspects the segments MASK flags, how much of the real
+If a reviewer only inspects the segments MILK Transcribe flags, how much of the real
 attribution error do they find, and how much of the recording must they read?
 """
 import json, sys, math

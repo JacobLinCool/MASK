@@ -1,2 +1,0 @@
-"NSMicrophoneUsageDescription" = "MASK needs microphone access for live recording and transcription.";
-"NSAudioCaptureUsageDescription" = "MASK needs system audio recording access to transcribe remote participants in online meetings.";

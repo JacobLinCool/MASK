@@ -6,7 +6,7 @@
 
 ## Research Question / Claim
 
-Can MASK's production speaker-analysis path attribute at least 95% of single-speaker
+Can MILK Transcribe's production speaker-analysis path attribute at least 95% of single-speaker
 speech to the correct person in one continuous 60-minute recording containing at least
 five reference speakers?
 
@@ -18,7 +18,7 @@ metric.
 
 MOSS already supplies the product's text and timestamps. The changed identity layer uses
 FluidAudio's offline Community-1 segmentation, WeSpeaker embeddings, and PLDA/VBx
-clustering, followed by MASK timeline fusion. The primary metric therefore isolates
+clustering, followed by MILK Transcribe timeline fusion. The primary metric therefore isolates
 speaker attribution on known speech regions, while secondary DER exposes missed speech,
 false alarm, and speaker-confusion behavior of the standalone diarizer.
 
@@ -33,7 +33,7 @@ speakers.
 
 ## System Under Test
 
-- `FluidSpeakerEngine` from the checked-out MASK source tree.
+- `FluidSpeakerEngine` from the checked-out MILK Transcribe source tree.
 - Baseline production configuration: clustering threshold `0.7`, segmentation step
   ratio `0.1`, minimum segment duration `0`, exclusive segments enabled.
 - After the baseline failure, only the clustering threshold may vary on the development
@@ -85,7 +85,7 @@ This selection rule is frozen before RTTM inspection or model execution.
 3. Exclude a 250 ms total-width collar (±125 ms) around every reference speaker
    boundary, matching FluidAudio's benchmark convention.
 4. For each remaining frame, use the production timeline's active speaker. If the
-   diarizer has a gap, use the temporally nearest diarized speaker, matching MASK's
+   diarizer has a gap, use the temporally nearest diarized speaker, matching MILK Transcribe's
    known-speech fusion behavior. Deterministic speaker-ID ordering breaks ties.
 5. Compute a global one-to-one hypothesis-to-reference mapping that maximizes correctly
    attributed scored duration.
@@ -179,7 +179,7 @@ Canonical files are generated only by the transform command.
 - The artifact contains one deterministic seam between two sessions with the same six
   official speakers. It validates a difficult Mandarin far-field meeting condition, not
   every language, microphone, or media domain.
-- The primary metric assumes speech timing is already known, matching MASK's architecture
+- The primary metric assumes speech timing is already known, matching MILK Transcribe's architecture
   and the stated requirement that transcription timestamps are good. Standard DER is
   reported to prevent this assumption from hiding standalone VAD errors.
 - A single one-hour run establishes the requested acceptance case but not a population

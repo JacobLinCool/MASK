@@ -74,7 +74,7 @@ jobs:
       # 不再傳 `--jobs 2`：那是本機同時開 Xcode 時的記憶體讓步，在 runner 上只是
       # 把冷編時間乘上好幾倍。benchmark 測試獨立成下面的 job。
       - name: Run unit tests with locked dependencies
-        run: swift test --force-resolved-versions --skip MaskDiarizationBenchmarkTests
+        run: swift test --force-resolved-versions --skip MilkTranscribeDiarizationBenchmarkTests
 
   benchmark-tests:
     name: Diarization benchmark tests
@@ -124,7 +124,7 @@ jobs:
           swift --version
 
       - name: Run diarization benchmark tests
-        run: swift test --force-resolved-versions --filter MaskDiarizationBenchmarkTests
+        run: swift test --force-resolved-versions --filter MilkTranscribeDiarizationBenchmarkTests
 
   app-build:
     name: App build and automation checks
@@ -163,10 +163,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ runner.temp }}/MaskDerivedData/SourcePackages
+            ${{ runner.temp }}/MilkTranscribeDerivedData/SourcePackages
             ~/Library/Caches/org.swift.swiftpm
           key: >-
-            xcode-spm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-${{ hashFiles('Package.resolved', 'Apps/Mask/project.yml') }}
+            xcode-spm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-${{ hashFiles('Package.resolved', 'Apps/MilkTranscribe/project.yml') }}
           restore-keys: |
             xcode-spm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-
 
@@ -183,5 +183,5 @@ jobs:
 
       - name: Build and validate the arm64 app
         env:
-          DERIVED_DATA_PATH: ${{ runner.temp }}/MaskDerivedData
+          DERIVED_DATA_PATH: ${{ runner.temp }}/MilkTranscribeDerivedData
         run: make app
