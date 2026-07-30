@@ -47,6 +47,27 @@ struct FluidSpeakerModelRevisionTests {
                 == FluidSpeakerModelSnapshot.snapshotGlobs)
     }
 
+    @Test("snapshot globs never match bare directory tree entries")
+    func snapshotGlobsSkipDirectoryEntries() {
+        // downloadSnapshot 不會濾掉 type=directory 的 tree entry；glob 命中
+        // 目錄（weights/analytics）會被當檔案下載而炸 invalidFileDestination。
+        // 這裡用與上游相同的 fnmatch(flags: 0) 語義鎖住：目錄不得命中、
+        // 巢狀權重檔必須命中。
+        func matches(_ path: String) -> Bool {
+            FluidSpeakerModelSnapshot.snapshotGlobs.contains {
+                fnmatch($0, path, 0) == 0
+            }
+        }
+        for directory in FluidSpeakerModelSnapshot.compiledModelDirectories {
+            #expect(!matches("\(directory)/weights"))
+            #expect(!matches("\(directory)/analytics"))
+            #expect(matches("\(directory)/coremldata.bin"))
+            #expect(matches("\(directory)/weights/weight.bin"))
+            #expect(matches("\(directory)/analytics/coremldata.bin"))
+        }
+        #expect(matches(FluidSpeakerModelSnapshot.pldaParametersFile))
+    }
+
     @Test("snapshot validation rejects a partial model set")
     func validationRejectsPartialSnapshot() throws {
         let destination = temporaryDirectory()

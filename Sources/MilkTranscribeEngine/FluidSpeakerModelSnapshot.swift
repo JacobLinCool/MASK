@@ -27,8 +27,14 @@ enum FluidSpeakerModelSnapshot {
     ]
     static let pldaParametersFile = "plda-parameters.json"
 
+    // glob 必須排除「目錄」tree entry：swift-huggingface 的 downloadSnapshot 用
+    // fnmatch 過濾 recursive listing，但不會濾掉 type=directory 的 entry——
+    // 命中的目錄會被當成檔案下載，撞上已建立的同名資料夾即噴
+    // invalidFileDestination。mlmodelc 內所有真實檔案都有副檔名、
+    // 目錄（weights/analytics）都沒有，`*.*` 恰好切在這條線上
+    //（fnmatch 無 FNM_PATHNAME，`*` 會跨 `/`，巢狀檔案照樣命中）。
     static let snapshotGlobs =
-        compiledModelDirectories.map { "\($0)/*" }
+        compiledModelDirectories.map { "\($0)/*.*" }
         + [pldaParametersFile]
 
     static func prepare(
