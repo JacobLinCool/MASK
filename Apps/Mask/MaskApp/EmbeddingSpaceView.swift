@@ -6,8 +6,9 @@ import SwiftUI
 /// 人物聲紋顏色（colorHex 優先，否則以 id 穩定配色）。
 func personDisplayColor(_ person: PersonRecord) -> Color {
     if let hex = person.colorHex, let color = Color(hex: hex) { return color }
-    let index = abs(person.id.hashValue) % SpeakerPalette.colors.count
-    return SpeakerPalette.colors[index]
+    // hashValue 每次啟動隨機 seed，要跨啟動穩定必須用確定性 digest；& Int.max 保證非負。
+    let digest = person.id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & Int.max }
+    return SpeakerPalette.colors[digest % SpeakerPalette.colors.count]
 }
 
 /// 聲紋空間：人物 embeddings 的 3D PCA 散點圖。
@@ -20,22 +21,19 @@ struct EmbeddingSpaceView: View {
     @State private var result: EmbeddingSpaceResult?
     @State private var pose: Chart3DPose = .default
     @State private var isLoading = false
+    @State private var loadError: String?
+    @State private var reloadAttempt = 0
+
+    /// 選取集或重試次數任一改變，`.task(id:)` 就取消前一個查詢——避免舊查詢後到蓋掉新選取。
+    private struct ReloadKey: Equatable {
+        var selection: Set<String>
+        var attempt: Int
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("聲紋空間")
-                    .font(.title3.bold())
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-            }
+            Text("聲紋空間")
+                .font(.title3.bold())
 
             // 人物多選 chips
             ScrollView(.horizontal, showsIndicators: false) {
@@ -48,7 +46,6 @@ struct EmbeddingSpaceView: View {
                             } else {
                                 selectedIds.insert(person.id)
                             }
-                            Task { await reload() }
                         } label: {
                             HStack(spacing: 5) {
                                 Circle()
@@ -74,6 +71,11 @@ struct EmbeddingSpaceView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(person.name)
+                        .accessibilityValue(
+                            isOn
+                                ? "已選取，\(person.voiceprintCount) 個聲紋樣本"
+                                : "未選取，\(person.voiceprintCount) 個聲紋樣本")
                     }
                 }
             }
@@ -82,6 +84,16 @@ struct EmbeddingSpaceView: View {
                 Spacer()
                 ProgressView("計算 PCA 投影中…")
                     .frame(maxWidth: .infinity)
+                Spacer()
+            } else if let loadError {
+                Spacer()
+                ContentUnavailableView {
+                    Label("計算聲紋空間失敗", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(loadError)
+                } actions: {
+                    Button("重試") { reloadAttempt += 1 }
+                }
                 Spacer()
             } else if let result, !result.series.isEmpty {
                 chart(result)
@@ -118,11 +130,23 @@ struct EmbeddingSpaceView: View {
                             ? "選擇至少一位人物" : "所選人物還沒有聲紋（先在錄音裡指派語者）"))
                 Spacer()
             }
+
+            HStack {
+                Button("重設視角", systemImage: "arrow.counterclockwise") {
+                    pose = .default
+                }
+                Spacer()
+                Button("關閉") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("關閉聲紋空間")
+            }
         }
         .padding(16)
         .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 580)
         .task {
             selectedIds = Set(model.persons.map(\.id))
+        }
+        .task(id: ReloadKey(selection: selectedIds, attempt: reloadAttempt)) {
             await reload()
         }
     }
@@ -173,6 +197,32 @@ struct EmbeddingSpaceView: View {
         .chartYAxisLabel("PC2")
         .chartZAxisLabel("PC3")
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityLabel("3D 聲紋空間圖")
+        .accessibilityValue(
+            String(
+                format: String(localized: "%lld 位人物，PCA 三軸保留 %.0f%% 變異"),
+                result.series.count,
+                result.varianceExplained.reduce(0, +) * 100))
+        .accessibilityChildren {
+            ForEach(result.series, id: \.id) { series in
+                Text(seriesName(series))
+                    .accessibilityValue(seriesAccessibilityValue(series))
+            }
+        }
+    }
+
+    private func seriesName(_ series: EmbeddingSpaceSeries) -> String {
+        model.persons.first { $0.id == series.id }?.name ?? series.id
+    }
+
+    private func seriesAccessibilityValue(
+        _ series: EmbeddingSpaceSeries
+    ) -> String {
+        let windowCount = series.points.count { $0.kind != .centroid }
+        let selectedCount = series.points.count { $0.kind == .voiceprint }
+        return String.localizedStringWithFormat(
+            String(localized: "%lld 個聲紋視窗，其中 %lld 個入選為樣本"),
+            windowCount, selectedCount)
     }
 
     private func seriesColor(_ series: EmbeddingSpaceSeries) -> Color {
@@ -196,12 +246,28 @@ struct EmbeddingSpaceView: View {
 
     private func reload() async {
         guard !selectedIds.isEmpty else {
-            result = EmbeddingSpaceResult(series: [], varianceExplained: [])
+            loadError = nil
+            // 首次載入完成前不塞空結果，否則首載 spinner（isLoading = result == nil）會失效
+            if result != nil {
+                result = EmbeddingSpaceResult(series: [], varianceExplained: [])
+            }
             return
         }
         isLoading = result == nil  // 首次全畫面 spinner；之後切人保留舊圖直接換
-        defer { isLoading = false }
-        result = try? await model.services.identity.embeddingSpace(
-            personIds: Array(selectedIds))
+        loadError = nil
+        // 被取消時 spinner 歸接手的新查詢管，晚歸的舊查詢不能關掉它
+        defer { if !Task.isCancelled { isLoading = false } }
+        do {
+            let space = try await model.services.embeddingSpace(
+                personIds: Array(selectedIds))
+            guard !Task.isCancelled else { return }  // 被取消＝已有更新的選取在跑，別蓋
+            result = space
+        } catch is CancellationError {
+            // 較新的選取取消了這次查詢，不是錯誤
+        } catch {
+            guard !Task.isCancelled else { return }
+            // 就地顯示錯誤與重試，不走全域 alert
+            loadError = error.localizedDescription
+        }
     }
 }

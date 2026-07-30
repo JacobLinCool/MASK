@@ -26,13 +26,15 @@ public struct HotwordPromptBuilder: Sendable {
         self.persons = PersonRepository(database)
     }
 
-    /// Builds the hotword-augmented prompt for a scene, or `nil` when the scene contributes
-    /// no terms (so the caller leaves the model on its default prompt). A `nil` collectionId
-    /// resolves to the default scene.
-    public func prompt(
+    /// 場景實際會送進模型的 hotword 清單（人物姓名＋別稱 ∪ 詞彙表啟用集，已 normalize 與套 cap）。
+    ///
+    /// 這是**單一事實來源**：`prompt(forCollection:cap:)` 與資料外送告知頁都必須向它取得，
+    /// 不得各自重算一份——告知頁顯示的名單與實際送出的 `options.prompt` 一旦漂開，
+    /// 在「隱私告知」這個場景是最不能接受的一類 bug。
+    public func hotwords(
         forCollection collectionId: String?,
         cap: Int = VocabularyActiveSet.defaultCap
-    ) async throws -> String? {
+    ) async throws -> [String] {
         let sceneId = collectionId ?? CollectionRecord.defaultId
 
         var candidates: [String] = []
@@ -40,9 +42,33 @@ public struct HotwordPromptBuilder: Sendable {
             candidates.append(person.name)
             candidates.append(contentsOf: person.aliases)
         }
-        candidates.append(contentsOf: try await vocabulary.activeTerms(collectionId: sceneId, cap: cap))
+        candidates.append(
+            contentsOf: try await vocabulary.activeTerms(collectionId: sceneId, cap: cap))
+        return Self.normalize(candidates, cap: cap)
+    }
 
-        let hotwords = Self.normalize(candidates, cap: cap)
+    /// 場景會貢獻多少個人物名字（姓名＋別稱，尚未去重與套 cap 前的計數）。
+    /// 告知頁用來說「其中 N 個是人名」。
+    func personNameCount(
+        forCollection collectionId: String?
+    ) async throws -> Int {
+        let sceneId = collectionId ?? CollectionRecord.defaultId
+        var names: [String] = []
+        for person in try await members(sceneId: sceneId) {
+            names.append(person.name)
+            names.append(contentsOf: person.aliases)
+        }
+        return Self.normalize(names, cap: Int.max).count
+    }
+
+    /// Builds the hotword-augmented prompt for a scene, or `nil` when the scene contributes
+    /// no terms (so the caller leaves the model on its default prompt). A `nil` collectionId
+    /// resolves to the default scene.
+    public func prompt(
+        forCollection collectionId: String?,
+        cap: Int = VocabularyActiveSet.defaultCap
+    ) async throws -> String? {
+        let hotwords = try await hotwords(forCollection: collectionId, cap: cap)
         guard !hotwords.isEmpty else { return nil }
         return Self.instruction + " Hotwords: " + hotwords.joined(separator: ", ")
     }

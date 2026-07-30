@@ -26,6 +26,8 @@ public final class OpenCCStep: PostProcessStep, @unchecked Sendable {
 
     public let id: String
     public let displayName: String
+    public let processorRevision = "SwiftyOpenCC@2.0.0-beta"
+    public var processorConfig: String? { id }
     private let direction: Direction
     private let lock = NSLock()
     private var converter: ChineseConverter?

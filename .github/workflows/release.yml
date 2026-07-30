@@ -1,0 +1,285 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/ci.yml
+
+  metadata:
+    name: Validate release source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      app-version: ${{ steps.release.outputs.app-version }}
+      build-number: ${{ steps.release.outputs.build-number }}
+    steps:
+      - name: Check out complete repository history
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag and trusted branch ancestry
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must use vX.Y.Z format" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "Release tag must point to a commit contained in origin/main" >&2
+            exit 1
+          }
+          {
+            echo "app-version=${GITHUB_REF_NAME#v}"
+            echo "build-number=$GITHUB_RUN_NUMBER"
+          } >>"$GITHUB_OUTPUT"
+
+  package:
+    name: Sign, notarize, and attest
+    needs:
+      - quality
+      - metadata
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      APP_VERSION: ${{ needs.metadata.outputs.app-version }}
+      BUILD_NUMBER: ${{ needs.metadata.outputs.build-number }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Import signing and notarization credentials
+        env:
+          DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12_BASE64 }}
+          DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          AC_API_KEY_P8_BASE64: ${{ secrets.AC_API_KEY_P8_BASE64 }}
+          AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
+          AC_API_ISSUER_ID: ${{ secrets.AC_API_ISSUER_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${APPLE_TEAM_ID:?APPLE_TEAM_ID secret is required}"
+          : "${DEVELOPER_ID_CERT_P12_BASE64:?DEVELOPER_ID_CERT_P12_BASE64 secret is required}"
+          : "${DEVELOPER_ID_CERT_PASSWORD:?DEVELOPER_ID_CERT_PASSWORD secret is required}"
+          : "${AC_API_KEY_P8_BASE64:?AC_API_KEY_P8_BASE64 secret is required}"
+          : "${AC_API_KEY_ID:?AC_API_KEY_ID secret is required}"
+          : "${AC_API_ISSUER_ID:?AC_API_ISSUER_ID secret is required}"
+
+          umask 077
+          KEYCHAIN_PATH="$RUNNER_TEMP/mask-signing.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/mask-developer-id.p12"
+          API_KEY_PATH="$RUNNER_TEMP/mask-notary-key.p8"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security default-keychain -s "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+          printf '%s' "$DEVELOPER_ID_CERT_P12_BASE64" \
+            | base64 --decode >"$CERT_PATH"
+          security import "$CERT_PATH" \
+            -P "$DEVELOPER_ID_CERT_PASSWORD" \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH" \
+            -T /usr/bin/codesign
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH" \
+            >/dev/null
+
+          IDENTITIES="$(
+            security find-identity -v -p codesigning "$KEYCHAIN_PATH" \
+              | awk '/Developer ID Application/ { print $2 }'
+          )"
+          IDENTITY_COUNT="$(wc -w <<<"$IDENTITIES" | tr -d ' ')"
+          if [ "$IDENTITY_COUNT" -ne 1 ]; then
+            echo "Expected exactly one Developer ID Application identity; found $IDENTITY_COUNT" >&2
+            exit 1
+          fi
+          SIGN_IDENTITY="$IDENTITIES"
+
+          printf '%s' "$AC_API_KEY_P8_BASE64" \
+            | base64 --decode >"$API_KEY_PATH"
+          xcrun notarytool store-credentials mask-notary \
+            --key "$API_KEY_PATH" \
+            --key-id "$AC_API_KEY_ID" \
+            --issuer "$AC_API_ISSUER_ID" \
+            --keychain "$KEYCHAIN_PATH"
+
+          {
+            echo "KEYCHAIN_PATH=$KEYCHAIN_PATH"
+            echo "SIGN_IDENTITY=$SIGN_IDENTITY"
+            echo "NOTARY_PROFILE=mask-notary"
+            echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"
+          } >>"$GITHUB_ENV"
+
+      - name: Build, sign, notarize, and verify artifacts
+        run: |
+          make package
+          test ! -e dist/VALIDATION_ONLY
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+
+      - name: Attest release provenance
+        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+        with:
+          subject-path: |
+            dist/MASK-*.dmg
+            dist/MASK-*.zip
+            dist/SHA256SUMS
+
+      - name: Transfer verified release artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mask-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/MASK-*.dmg
+            dist/MASK-*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Remove signing credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/mask-developer-id.p12" \
+            "$RUNNER_TEMP/mask-notary-key.p8"
+          KEYCHAIN_PATH="${KEYCHAIN_PATH:-$RUNNER_TEMP/mask-signing.keychain-db}"
+          if [ -e "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || rm -f "$KEYCHAIN_PATH"
+          fi
+
+  publish:
+    name: Publish GitHub Release
+    needs:
+      - metadata
+      - package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download attested release artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mask-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+
+      - name: Verify transferred artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -name 'MASK-*.dmg' -type f | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -name 'MASK-*.zip' -type f | wc -l)" -eq 1
+          test -f dist/SHA256SUMS
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+
+      - name: Create or resume draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT="$(
+              gh release view "$GITHUB_REF_NAME" \
+                --repo "$GITHUB_REPOSITORY" \
+                --json isDraft \
+                --jq .isDraft
+            )"
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "Release $GITHUB_REF_NAME is already published and immutable" >&2
+              exit 1
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --draft \
+              --title "MASK $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+      - name: Upload and verify draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" \
+            dist/MASK-*.dmg \
+            dist/MASK-*.zip \
+            dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+
+          mapfile -t EXPECTED < <(
+            find dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort
+          )
+          mapfile -t ACTUAL < <(
+            gh release view "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json assets \
+              --jq '.assets[].name' \
+              | LC_ALL=C sort
+          )
+          if [ "${EXPECTED[*]}" != "${ACTUAL[*]}" ]; then
+            printf 'Expected assets: %s\n' "${EXPECTED[*]}" >&2
+            printf 'Actual assets:   %s\n' "${ACTUAL[*]}" >&2
+            exit 1
+          fi
+
+          for FILE in dist/*; do
+            NAME="${FILE##*/}"
+            LOCAL_DIGEST="sha256:$(shasum -a 256 "$FILE" | awk '{ print $1 }')"
+            REMOTE_DIGEST="$(
+              gh api \
+                "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+                --jq ".assets[] | select(.name == \"$NAME\") | .digest"
+            )"
+            if [ "$REMOTE_DIGEST" != "$LOCAL_DIGEST" ]; then
+              echo "Release asset digest mismatch for $NAME" >&2
+              exit 1
+            fi
+          done
+
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft=false

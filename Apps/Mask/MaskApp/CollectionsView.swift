@@ -7,6 +7,13 @@ func sceneDisplayName(_ scene: CollectionRecord) -> String {
     scene.isDefault ? String(localized: "預設場景") : scene.name
 }
 
+/// 後端定義 collectionId == nil ＝ 預設場景（HotwordPromptBuilder 同款 coalesce）。
+/// UI 的歸屬判斷必須跟著這個定義，嚴格相等會讓預設場景永遠顯示 0 段錄音。
+func recordingBelongs(_ recording: RecordingRecord, to scene: CollectionRecord) -> Bool {
+    recording.collectionId == scene.id
+        || (scene.isDefault && recording.collectionId == nil)
+}
+
 /// 場景管理。場景＝反覆發生的情境（每週會議、某門課、Podcast 系列）：
 /// 場景擁有錄音；成員（人物）從錄音自動長出來，也可預先加入。
 /// 辨識時候選＝衍生成員∪預加成員，空場景 fallback 全部人物。
@@ -17,15 +24,23 @@ struct CollectionsView: View {
     @State private var selectedId: String?
     @State private var creating = false
     @State private var newName = ""
+    @State private var hasLoaded = false
+    @State private var loadError: String?
 
     var body: some View {
         Group {
-            if scenes.isEmpty {
-                ContentUnavailableView(
-                    "尚無場景", systemImage: "square.stack.3d.up",
-                    description: Text(
-                        "場景是反覆發生的情境（每週會議、某門課、Podcast）。把錄音放進場景，場景會自動記住出現過的人物，辨識語者時優先比對他們。"
-                    ))
+            if !hasLoaded {
+                // 本機 GRDB 首載極快；留白即可，避免假的「尚無場景」或 spinner 閃現
+                Color.clear
+            } else if scenes.isEmpty {
+                // 預設場景開機必 seed（ensureDefaultScene），列表為空只可能是載入失敗
+                ContentUnavailableView {
+                    Label("無法載入場景", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(loadError ?? "")
+                } actions: {
+                    Button("重試") { Task { await reload() } }
+                }
             } else {
                 HStack(spacing: 0) {
                     List(selection: $selectedId) {
@@ -39,7 +54,7 @@ struct CollectionsView: View {
                                     }
                                     Text(sceneDisplayName(scene))
                                 }
-                                Text("\(recordingCount(scene.id)) 段錄音")
+                                Text("\(recordingCount(scene)) 段錄音")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -65,7 +80,7 @@ struct CollectionsView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    newName = ""
+                    // 不清 newName：建立失敗時保留草稿，重開對話框不用重打
                     creating = true
                 } label: {
                     // 場景專屬圖示，與工具列上「轉錄音訊檔」的通用加號區隔
@@ -75,35 +90,61 @@ struct CollectionsView: View {
         }
         .alert("新增場景", isPresented: $creating) {
             TextField("名稱（例如：每週產品會議）", text: $newName)
-            Button("取消", role: .cancel) {}
+            Button("取消", role: .cancel) { newName = "" }
             Button("建立") {
                 Task {
-                    guard !newName.isEmpty else { return }
-                    let scene = CollectionRecord(name: newName)
-                    try? await model.services.collections.insert(scene)
-                    await reload()
-                    selectedId = scene.id
+                    do {
+                        let scene = try await model.services.createCollection(
+                            name: newName.trimmingCharacters(
+                                in: .whitespacesAndNewlines))
+                        // 只在成功時清空草稿
+                        newName = ""
+                        await reload()
+                        selectedId = scene.id
+                    } catch {
+                        model.errorMessage = String(
+                            localized: "新增場景失敗：\(error.localizedDescription)")
+                    }
                 }
             }
+            .disabled(
+                newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("場景會自動記住出現過的人物；第一段錄音會用全部人物辨識")
         }
         .task {
             await reload()
-            if selectedId == nil { selectedId = scenes.first?.id }
         }
     }
 
-    private func recordingCount(_ sceneId: String) -> Int {
-        model.recordings.count { $0.collectionId == sceneId }
+    private func recordingCount(_ scene: CollectionRecord) -> Int {
+        model.recordings.count { recordingBelongs($0, to: scene) }
     }
 
     private func reload() async {
-        let all = (try? await model.services.collections.list()) ?? []
-        // 預設場景永遠排最前
-        scenes = all.sorted { ($0.isDefault ? 0 : 1, $0.name) < ($1.isDefault ? 0 : 1, $1.name) }
+        do {
+            let all = try await model.services.listCollections()
+            // 預設場景永遠排最前
+            scenes = all.sorted {
+                ($0.isDefault ? 0 : 1, $0.name)
+                    < ($1.isDefault ? 0 : 1, $1.name)
+            }
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+            // 首載失敗由本頁的重試畫面接手；已有可顯示的列表時才走全域警示
+            if !scenes.isEmpty {
+                model.errorMessage = String(
+                    localized: "讀取場景失敗：\(error.localizedDescription)")
+            }
+        }
+        hasLoaded = true
         await model.reloadRecordings()
         await model.reloadPersons()
+        // 刪除場景後 selectedId 會懸空；排序預設場景在前，回落到預設場景
+        if selectedId == nil || !scenes.contains(where: { $0.id == selectedId }) {
+            selectedId = scenes.first?.id
+        }
     }
 }
 
@@ -118,10 +159,14 @@ private struct SceneDetailView: View {
     @State private var preAddedIds: [String] = []
     @State private var renaming = false
     @State private var renameText = ""
+    /// 重新命名失敗時的草稿；重開對話框優先於 scene.name 回填，避免重打
+    @State private var lastFailedRename: String?
     @State private var confirmingDelete = false
+    /// 刪除確認對話框要陳述的詞彙表筆數；拿不到就顯示無數字版本
+    @State private var deleteVocabCount: Int?
 
     private var recordings: [RecordingRecord] {
-        model.recordings.filter { $0.collectionId == scene.id }
+        model.recordings.filter { recordingBelongs($0, to: scene) }
     }
 
     private var appearingIds: Set<String> { Set(appearing.map(\.personId)) }
@@ -152,16 +197,27 @@ private struct SceneDetailView: View {
         .task(id: scene.id) { await reloadDetail() }
         .alert("重新命名場景", isPresented: $renaming) {
             TextField("名稱", text: $renameText)
-            Button("取消", role: .cancel) {}
+            Button("取消", role: .cancel) { lastFailedRename = nil }
             Button("儲存") {
                 Task {
-                    guard !renameText.isEmpty else { return }
-                    var updated = scene
-                    updated.name = renameText
-                    try? await model.services.collections.update(updated)
+                    // .alert 按下按鈕即關閉、無法跨 await 撐開，
+                    // 失敗時只能靠草稿讓重開的對話框回填
+                    do {
+                        try await model.services.renameCollection(
+                            id: scene.id,
+                            name: renameText.trimmingCharacters(
+                                in: .whitespacesAndNewlines))
+                        lastFailedRename = nil
+                    } catch {
+                        lastFailedRename = renameText
+                        model.errorMessage = String(
+                            localized: "重新命名場景失敗：\(error.localizedDescription)")
+                    }
                     await onChanged()
                 }
             }
+            .disabled(
+                renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .confirmationDialog(
             "刪除場景「\(scene.name)」？", isPresented: $confirmingDelete,
@@ -169,13 +225,26 @@ private struct SceneDetailView: View {
         ) {
             Button("刪除場景", role: .destructive) {
                 Task {
-                    try? await model.services.collections.delete(id: scene.id)
+                    // 預設場景刪不得（server 會丟錯）。靜默吞掉的話按鈕看起來
+                    // 沒反應，使用者只會一直按。
+                    do {
+                        try await model.services.deleteCollection(id: scene.id)
+                    } catch {
+                        model.errorMessage = String(
+                            localized: "刪除場景失敗：\(error.localizedDescription)")
+                    }
                     await onChanged()
                 }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("錄音與人物都會保留，只解除歸屬關係。")
+            // 詞彙表與預先加入名單是 ON DELETE CASCADE 且沒有 lineage，
+            // 文案必須明講不可還原（CLAUDE.md 可還原性不對稱規則）
+            if let count = deleteVocabCount {
+                Text("錄音會回到預設場景，人物不受影響；此場景的詞彙表（\(count) 筆）與預先加入名單會一併刪除，無法還原。")
+            } else {
+                Text("錄音會回到預設場景，人物不受影響；此場景的詞彙表與預先加入名單會一併刪除，無法還原。")
+            }
         }
     }
 
@@ -200,18 +269,24 @@ private struct SceneDetailView: View {
             // 預設場景不可重新命名/刪除
             if !scene.isDefault {
                 Button {
-                    renameText = scene.name
+                    renameText = lastFailedRename ?? scene.name
                     renaming = true
                 } label: {
                     Image(systemName: "pencil")
                 }
                 .help("重新命名")
+                .accessibilityLabel("重新命名場景")
                 Button(role: .destructive) {
-                    confirmingDelete = true
+                    Task {
+                        deleteVocabCount = try? await model.services
+                            .vocabularyTerms(collectionId: scene.id).count
+                        confirmingDelete = true
+                    }
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("刪除場景（錄音與人物保留）")
+                .help("刪除場景（詞彙表與預先加入名單將一併刪除）")
+                .accessibilityLabel("刪除場景")
             }
         }
         .buttonStyle(.borderless)
@@ -294,7 +369,9 @@ private struct SceneDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .frame(minWidth: 20, minHeight: 20)
                 .help("移除預加（出現過的成員無法移除）")
+                .accessibilityLabel("從場景移除 \(person.name)")
             }
         }
         .padding(.horizontal, 10)
@@ -310,13 +387,25 @@ private struct SceneDetailView: View {
                 Text("錄音")
                     .font(.headline)
                 Spacer()
-                let candidates = model.recordings.filter { $0.collectionId != scene.id }
+                let candidates = model.recordings.filter { !recordingBelongs($0, to: scene) }
                 if !candidates.isEmpty {
                     Menu {
-                        ForEach(candidates) { recording in
-                            Button(recording.title) {
+                        // model.recordings 已是 createdAt DESC，開頭即最新
+                        ForEach(candidates.prefix(20)) { recording in
+                            Button {
                                 Task { await setCollection(recording, to: scene.id) }
+                            } label: {
+                                Text(recording.title)
+                                // 同名匯入靠日期＋長度區分
+                                Text(
+                                    verbatim:
+                                        "\(recording.createdAt.formatted(date: .abbreviated, time: .shortened))・\(TranscriptExporter.clockTime(recording.durationSeconds))"
+                                )
                             }
+                        }
+                        if candidates.count > 20 {
+                            Divider()
+                            Text("僅顯示最近 20 段——更早的錄音請在錄音頁掛上場景")
                         }
                     } label: {
                         Label("加入錄音", systemImage: "plus")
@@ -334,32 +423,52 @@ private struct SceneDetailView: View {
             } else {
                 VStack(spacing: 4) {
                     ForEach(recordings) { recording in
-                        HStack {
-                            Image(systemName: recording.sourceType == .live
-                                ? "mic.fill" : "doc.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(recording.title)
-                            Spacer()
-                            Text(TranscriptExporter.clockTime(recording.durationSeconds))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Button {
+                                model.sidebarSelection = .recording(recording.id)
+                            } label: {
+                                HStack {
+                                    Image(systemName: recording.sourceType == .live
+                                        ? "mic.fill" : "doc.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(recording.title)
+                                    Spacer()
+                                    Text(TranscriptExporter.clockTime(recording.durationSeconds))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("開啟錄音 \(recording.title)")
+
+                            // 預設場景移出＝寫回 nil，仍屬預設場景——假移除，不提供
+                            if !scene.isDefault {
+                                Button(role: .destructive) {
+                                    Task { await setCollection(recording, to: nil) }
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .help("移出場景")
+                                .accessibilityLabel("將 \(recording.title) 移出場景")
+                            }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
                             .quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7)
                         )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            model.sidebarSelection = .recording(recording.id)
-                        }
                         .contextMenu {
                             Button("開啟錄音") {
                                 model.sidebarSelection = .recording(recording.id)
                             }
-                            Button("移出場景", role: .destructive) {
-                                Task { await setCollection(recording, to: nil) }
+                            if !scene.isDefault {
+                                Button("移出場景", role: .destructive) {
+                                    Task { await setCollection(recording, to: nil) }
+                                }
                             }
                         }
                     }
@@ -375,33 +484,47 @@ private struct SceneDetailView: View {
     }
 
     private func reloadDetail() async {
-        appearing =
-            (try? await model.services.collections.appearingCounts(collectionId: scene.id))
-            ?? []
-        preAddedIds =
-            (try? await model.services.collections.memberIds(collectionId: scene.id)) ?? []
+        do {
+            appearing = try await model.services.collectionAppearingMembers(
+                collectionId: scene.id)
+            preAddedIds = try await model.services.collectionMemberIds(
+                collectionId: scene.id)
+        } catch {
+            model.errorMessage = String(
+                localized: "讀取場景內容失敗：\(error.localizedDescription)")
+        }
     }
 
     private func preAdd(_ personId: String) async {
-        var ids = preAddedIds
-        if !ids.contains(personId) { ids.append(personId) }
-        try? await model.services.collections.setMembers(
-            collectionId: scene.id, personIds: ids)
+        do {
+            try await model.services.addCollectionMember(
+                collectionId: scene.id, personId: personId)
+        } catch {
+            model.errorMessage = String(
+                localized: "加入場景成員失敗：\(error.localizedDescription)")
+        }
         await reloadDetail()
     }
 
     private func removePreAdded(_ personId: String) async {
-        let ids = preAddedIds.filter { $0 != personId }
-        try? await model.services.collections.setMembers(
-            collectionId: scene.id, personIds: ids)
+        do {
+            try await model.services.removeCollectionMember(
+                collectionId: scene.id, personId: personId)
+        } catch {
+            model.errorMessage = String(
+                localized: "移除場景成員失敗：\(error.localizedDescription)")
+        }
         await reloadDetail()
     }
 
     private func setCollection(_ recording: RecordingRecord, to sceneId: String?) async {
-        guard var updated = try? await model.services.recordings.fetch(id: recording.id)
-        else { return }
-        updated.collectionId = sceneId
-        try? await model.services.recordings.update(updated)
+        do {
+            try await model.services.setRecordingCollection(
+                recordingId: recording.id, collectionId: sceneId)
+        } catch {
+            model.errorMessage = String(
+                localized: "變更錄音場景失敗：\(error.localizedDescription)")
+        }
         await model.reloadRecordings()
         await reloadDetail()
     }
@@ -417,6 +540,9 @@ private struct SceneVocabularySection: View {
 
     @State private var terms: [CollectionVocabularyRecord] = []
     @State private var newTerm = ""
+    /// 最近刪除的詞——刪除沒有 lineage，靠這個提供一次性復原
+    @State private var lastRemoved: CollectionVocabularyRecord?
+    @State private var undoDismissTask: Task<Void, Never>?
 
     private var split:
         (active: [CollectionVocabularyRecord], overflow: [CollectionVocabularyRecord])
@@ -448,6 +574,17 @@ private struct SceneVocabularySection: View {
                     .onSubmit { Task { await add() } }
                 Button("加入") { Task { await add() } }
                     .disabled(newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let removed = lastRemoved {
+                HStack(spacing: 6) {
+                    Text("已刪除「\(removed.term)」")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("復原") { Task { await restore(removed) } }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
             }
 
             if terms.isEmpty {
@@ -488,12 +625,14 @@ private struct SceneVocabularySection: View {
                     .foregroundStyle(term.pinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             }
             .buttonStyle(.plain)
+            .frame(minWidth: 20, minHeight: 20)
             .help(term.pinned ? "取消釘選" : "釘選（永遠啟用）")
+            .accessibilityLabel(
+                term.pinned ? "取消釘選 \(term.term)" : "釘選 \(term.term)")
 
             Text(term.term)
                 .font(.callout)
                 .lineLimit(1)
-                .fixedSize()
 
             Button {
                 Task { await remove(term) }
@@ -503,7 +642,9 @@ private struct SceneVocabularySection: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .frame(minWidth: 20, minHeight: 20)
             .help("刪除")
+            .accessibilityLabel("刪除詞彙 \(term.term)")
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
@@ -515,24 +656,70 @@ private struct SceneVocabularySection: View {
     // MARK: 操作
 
     private func reload() async {
-        terms = (try? await model.services.vocabulary.list(collectionId: sceneId)) ?? []
+        do {
+            terms = try await model.services.vocabularyTerms(
+                collectionId: sceneId)
+        } catch {
+            model.errorMessage = String(
+                localized: "讀取詞彙表失敗：\(error.localizedDescription)")
+        }
     }
 
     private func add() async {
         let trimmed = newTerm.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        _ = try? await model.services.vocabulary.add(collectionId: sceneId, term: trimmed)
-        newTerm = ""
+        do {
+            _ = try await model.services.addVocabularyTerm(
+                collectionId: sceneId, term: trimmed)
+            newTerm = ""
+        } catch {
+            // 詞彙表是 hotword 的來源，加不進去卻沒有回饋的話，
+            // 使用者只會發現「模型還是拼錯」而查不出原因。
+            model.errorMessage = String(
+                localized: "新增詞彙失敗：\(error.localizedDescription)")
+        }
         await reload()
     }
 
     private func togglePin(_ term: CollectionVocabularyRecord) async {
-        try? await model.services.vocabulary.setPinned(id: term.id, pinned: !term.pinned)
+        do {
+            try await model.services.setVocabularyTermPinned(
+                id: term.id, pinned: !term.pinned)
+        } catch {
+            model.errorMessage = String(
+                localized: "更新詞彙失敗：\(error.localizedDescription)")
+        }
         await reload()
     }
 
     private func remove(_ term: CollectionVocabularyRecord) async {
-        try? await model.services.vocabulary.delete(id: term.id)
+        do {
+            try await model.services.deleteVocabularyTerm(id: term.id)
+            lastRemoved = term
+            undoDismissTask?.cancel()
+            undoDismissTask = Task {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { lastRemoved = nil }
+            }
+        } catch {
+            model.errorMessage = String(
+                localized: "刪除詞彙失敗：\(error.localizedDescription)")
+        }
+        await reload()
+    }
+
+    /// 復原刪除：addVocabularyTerm 冪等、帶回原本的釘選狀態。
+    /// 重新加入會取得新 id/addedAt，非釘選詞會排回啟用集最前——可接受。
+    private func restore(_ term: CollectionVocabularyRecord) async {
+        undoDismissTask?.cancel()
+        lastRemoved = nil
+        do {
+            _ = try await model.services.addVocabularyTerm(
+                collectionId: sceneId, term: term.term, pinned: term.pinned)
+        } catch {
+            model.errorMessage = String(
+                localized: "復原詞彙失敗：\(error.localizedDescription)")
+        }
         await reload()
     }
 }

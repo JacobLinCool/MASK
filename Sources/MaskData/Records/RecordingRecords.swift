@@ -10,10 +10,7 @@ public struct RecordingRecord: Codable, Sendable, Equatable, Identifiable,
     public var title: String
     public var sourceType: SourceType
     public var originalFilePath: String?
-    public var storedAudioPath: String?
-    public var peaksPath: String?
     public var durationSeconds: Double
-    public var language: String?
     public var collectionId: String?
     public var activeTranscriptId: String?
     public var createdAt: Date
@@ -29,10 +26,7 @@ public struct RecordingRecord: Codable, Sendable, Equatable, Identifiable,
         title: String,
         sourceType: SourceType,
         originalFilePath: String? = nil,
-        storedAudioPath: String? = nil,
-        peaksPath: String? = nil,
         durationSeconds: Double = 0,
-        language: String? = nil,
         collectionId: String? = nil,
         activeTranscriptId: String? = nil,
         createdAt: Date = Date(),
@@ -42,10 +36,7 @@ public struct RecordingRecord: Codable, Sendable, Equatable, Identifiable,
         self.title = title
         self.sourceType = sourceType
         self.originalFilePath = originalFilePath
-        self.storedAudioPath = storedAudioPath
-        self.peaksPath = peaksPath
         self.durationSeconds = durationSeconds
-        self.language = language
         self.collectionId = collectionId
         self.activeTranscriptId = activeTranscriptId
         self.createdAt = createdAt
@@ -61,8 +52,9 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
     public var id: String
     public var recordingId: String
     public var engine: String
-    public var modelRevision: String?
-    public var postprocessChain: String?
+    public var modelRevision: String
+    public var rootArtifactId: String?
+    public var activeArtifactId: String?
     /// 這份 transcript 的原始切塊方式；界定 MOSS local speaker label 的 scope。
     /// nil＝欄位加入前的舊資料。
     public var chunking: Chunking?
@@ -79,8 +71,9 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
         id: String = UUID().uuidString,
         recordingId: String,
         engine: String,
-        modelRevision: String? = nil,
-        postprocessChain: String? = nil,
+        modelRevision: String,
+        rootArtifactId: String? = nil,
+        activeArtifactId: String? = nil,
         chunking: Chunking? = nil,
         createdAt: Date = Date()
     ) {
@@ -88,7 +81,8 @@ public struct TranscriptRecord: Codable, Sendable, Equatable, Identifiable,
         self.recordingId = recordingId
         self.engine = engine
         self.modelRevision = modelRevision
-        self.postprocessChain = postprocessChain
+        self.rootArtifactId = rootArtifactId
+        self.activeArtifactId = activeArtifactId
         self.chunking = chunking
         self.createdAt = createdAt
     }
@@ -105,8 +99,9 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
     public var startTime: Double
     public var endTime: Double
     public var textRaw: String
-    public var textProcessed: String?
-    public var textEdited: String?
+    /// Read-optimized projection of the transcript's active segment-set artifact.
+    public var textCurrent: String
+    public var textCurrentIsEdited: Bool
     public var charCount: Int
     public var chunkIndex: Int
     public var localSpeakerLabel: String?
@@ -123,10 +118,7 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
         case manual
     }
 
-    /// 顯示優先序：edited > processed > raw
-    public var displayText: String {
-        textEdited ?? textProcessed ?? textRaw
-    }
+    public var displayText: String { textCurrent }
 
     /// 有未處理的語者提案（且與現行指派不同）。
     public var hasOpenSuggestion: Bool {
@@ -141,8 +133,8 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
         startTime: Double,
         endTime: Double,
         textRaw: String,
-        textProcessed: String? = nil,
-        textEdited: String? = nil,
+        textCurrent: String? = nil,
+        textCurrentIsEdited: Bool = false,
         charCount: Int = 0,
         chunkIndex: Int = 0,
         localSpeakerLabel: String? = nil,
@@ -157,8 +149,8 @@ public struct SegmentRecord: Codable, Sendable, Equatable, Identifiable,
         self.startTime = startTime
         self.endTime = endTime
         self.textRaw = textRaw
-        self.textProcessed = textProcessed
-        self.textEdited = textEdited
+        self.textCurrent = textCurrent ?? textRaw
+        self.textCurrentIsEdited = textCurrentIsEdited
         self.charCount = charCount
         self.chunkIndex = chunkIndex
         self.localSpeakerLabel = localSpeakerLabel

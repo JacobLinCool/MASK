@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "analysisKind": "exploratory_anchored_context_all_evidence_oracle_diagnostic",
+  "baselineRawPath": "experiments/moss_speaker_path_1h_5plus_20260723/runs/raw/records/zh_development_20200706_multi_context_path_attempt20.json",
+  "baselineRawSHA256": "f6c000b0932eaf5541a4c46557f3fc64e48635b5529be807347bedcb7c6c5ffe",
+  "globalRawPath": "experiments/moss_speaker_path_1h_5plus_20260723/runs/raw/records/zh_development_20200706_full_hour_anchored_path_attempt23.json",
+  "globalRawSHA256": "c34aa3fd84af257b906a614665a8786c3b09488e7cfa2d16e0fcc5bd86e08cd2",
+  "baselineScorePath": "experiments/moss_speaker_path_1h_5plus_20260723/runs/tables/zh_development_20200706_multi_context_path_attempt20_score.json",
+  "baselineScoreSHA256": "4a129cabcb81572582f478f47e52cc1756c60026547f123935e0b1f7eccc4e6f",
+  "referenceRTTMPath": "experiments/diarization_1h_5plus_20260723/runs/raw/artifacts/ground_truth/aishell4_final_holdout_1h_7spk.rttm",
+  "referenceRTTMSHA256": "ae699270ea843ca24cac48a55bebd756d2811842648501eeb6946c7d6d35ea51",
+  "frameStepSeconds": 0.01,
+  "collarSeconds": 0.25,
+  "scoredFrames": 278159,
+  "baselineAccuracy": 0.9413357108704015,
+  "baselineAndGlobalEvidenceOracleAccuracy": 0.9653795131561445,
+  "sourceViewsOracleAccuracy": 0.9598359211817702,
+  "sourceViewsAndGlobalEvidenceOracleAccuracy": 0.9714839354469925,
+  "sourceAndLocalHypothesisOracleAccuracy": 0.9693161105698539,
+  "globalEvidenceObservedFrames": 258971,
+  "globalEvidenceConditionalAccuracy": 0.9621965393808574,
+  "allExistingEvidenceOracleAccuracy": 0.9771785201988791
+}

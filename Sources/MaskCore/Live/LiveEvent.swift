@@ -46,7 +46,7 @@ public enum LiveAudioSource: String, Sendable, Codable, CaseIterable, Identifiab
     }
 }
 
-/// 即時 session 控制介面。MaskEngine 的 LiveSessionManager 實作；server／UI 透過它操作。
+/// 即時 session 控制介面。MaskCore 的 LiveSessionManager 實作；server／UI 透過它操作。
 public protocol LiveSessionControlling: Sendable {
     /// 啟動 session（同時只允許一個）。回傳 sessionId。
     func start(collectionId: String?, source: LiveAudioSource) async throws -> String

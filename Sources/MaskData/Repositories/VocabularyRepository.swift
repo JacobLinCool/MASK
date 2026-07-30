@@ -7,7 +7,7 @@ import GRDB
 /// hotwords. Pinned terms are always active (even beyond the cap); the remaining slots are
 /// filled by non-pinned terms newest-first. Terms past the cap are kept but unused, and are
 /// returned as `overflow` so the UI can show them separately (and let the user pin one to
-/// promote it). `useCount`-based ordering is intentionally left for a future revision.
+/// promote it).
 public enum VocabularyActiveSet {
     /// Default number of terms fed to the model at once. A scene can store more than this.
     public static let defaultCap = 100
@@ -30,6 +30,12 @@ public struct VocabularyRepository: Sendable {
 
     public init(_ db: AppDatabase) {
         self.db = db
+    }
+
+    public func fetch(id: String) async throws -> CollectionVocabularyRecord? {
+        try await db.reader.read {
+            try CollectionVocabularyRecord.fetchOne($0, key: id)
+        }
     }
 
     /// All terms for a scene, pinned first then newest-first (UI order).
@@ -64,7 +70,7 @@ public struct VocabularyRepository: Sendable {
     }
 
     /// Replaces a scene's entire vocabulary in one transaction (idempotent write-back for
-    /// agent curation). Terms already present keep their `addedAt`/`useCount` so recency
+    /// agent curation). Terms already present keep their `addedAt` so recency
     /// ordering is not reset by an unrelated edit; `pinned` is taken from the incoming set.
     public func replaceAll(
         collectionId: String, terms: [(term: String, pinned: Bool)]

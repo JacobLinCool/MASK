@@ -130,15 +130,3 @@ public struct SpeakerActivityResult: Codable, Sendable, Equatable {
         return self
     }
 }
-
-/// The canonical offline speaker path. It receives raw audio only and therefore cannot inherit
-/// MOSS chunk labels, transcript boundaries, reference speaker count, or RTTM annotations.
-public protocol SpeakerActivityEngine: Sendable {
-    var voiceprintDimensions: Int { get }
-
-    func analyze(
-        audioURL: URL,
-        durationSeconds: Double,
-        progress: @escaping @Sendable (_ completed: Int, _ total: Int) -> Void
-    ) async throws -> SpeakerActivityResult
-}

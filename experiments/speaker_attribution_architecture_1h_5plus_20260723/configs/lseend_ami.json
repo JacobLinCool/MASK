@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "implementation": "LSEENDDiarizer",
+  "modelVariant": "ami",
+  "stepMilliseconds": 100,
+  "oracleSpeakerCount": null,
+  "usesReferenceRTTMAtInference": false,
+  "usesAccuracyDependentThreshold": false
+}

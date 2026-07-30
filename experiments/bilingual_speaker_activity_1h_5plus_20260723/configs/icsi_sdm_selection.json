@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "corpus": "ICSI Meeting Corpus core NXT 1.0",
+  "license": "CC-BY-4.0",
+  "microphone": "single distant microphone channel 6",
+  "durationSeconds": 3600.0,
+  "sampleRateHz": 16000,
+  "records": [
+    {
+      "meetingId": "Bed008",
+      "split": "development",
+      "audioPath": "/private/tmp/icsi-Bed008-chan6.sph"
+    },
+    {
+      "meetingId": "Bro003",
+      "split": "holdout",
+      "audioPath": "/private/tmp/icsi-Bro003-chan6.sph"
+    },
+    {
+      "meetingId": "Bro004",
+      "split": "holdout",
+      "audioPath": "/private/tmp/icsi-Bro004-chan6.sph"
+    },
+    {
+      "meetingId": "Bro005",
+      "split": "holdout",
+      "audioPath": "/private/tmp/icsi-Bro005-chan6.sph"
+    }
+  ]
+}

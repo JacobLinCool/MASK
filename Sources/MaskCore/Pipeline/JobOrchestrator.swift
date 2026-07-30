@@ -1,22 +1,81 @@
 import Foundation
 import MaskData
 
-/// 任務協調器：序列化執行轉錄 pipeline（GPU 記憶體只夠一件事）。
-/// 狀態機（M1）：queued → decoding → transcribing → done / failed
-public actor JobOrchestrator {
-    private let engine: any TranscriptionEngine
-    private let speakerEngine: (any SpeakerAttributionEngine)?
-    private let preparer: AudioPreparer
-    private let bus: JobEventBus
-    private let jobs: JobRepository
-    private let recordings: RecordingRepository
-    private let transcripts: TranscriptRepository
-    private let speakers: SpeakerRepository
-    private let identity: IdentityService
-    private let persons: PersonRepository
-    private let summaries: SummaryRepository
-    private let summaryEngine: any SummaryEngine
+public struct PostprocessJobPayload: Codable, Sendable, Equatable {
+    public var chain: [String]
+    public var sourceArtifactId: String?
+    public var manualOverride: ManualOverridePolicy
 
+    public init(
+        chain: [String],
+        sourceArtifactId: String?,
+        manualOverride: ManualOverridePolicy = .preserve
+    ) {
+        self.chain = chain
+        self.sourceArtifactId = sourceArtifactId
+        self.manualOverride = manualOverride
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case chain
+        case sourceArtifactId
+        case manualOverride
+    }
+
+    /// **必須自訂**：jobs 表會跨版本存活，升級前建立的 payload 沒有 `manualOverride` key。
+    /// 用自動合成的 decoder 會直接解碼失敗，讓 `AppModel.retryAction` 從此回傳 nil，
+    /// 重試按鈕靜默消失。
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.chain = try container.decode([String].self, forKey: .chain)
+        self.sourceArtifactId = try container.decodeIfPresent(
+            String.self, forKey: .sourceArtifactId)
+        self.manualOverride =
+            try container.decodeIfPresent(
+                ManualOverridePolicy.self, forKey: .manualOverride) ?? .preserve
+    }
+}
+
+public struct IdentifyJobPayload: Codable, Sendable, Equatable {
+    public var manualOverride: ManualOverridePolicy
+
+    public init(manualOverride: ManualOverridePolicy = .preserve) {
+        self.manualOverride = manualOverride
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case manualOverride
+    }
+
+    /// 同 `PostprocessJobPayload`：舊 payload（甚至是完全沒有 payload 的 job）
+    /// 必須能解成 `.preserve`。
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.manualOverride =
+            try container.decodeIfPresent(
+                ManualOverridePolicy.self, forKey: .manualOverride) ?? .preserve
+    }
+}
+
+/// 取消請求的處置結果。
+///
+/// 刻意不是 `Bool`：「已取消」與「已送出取消請求、還在收斂」對呼叫端的後續行為
+/// 完全不同——前者可以立刻重新排程，後者不行。
+public enum JobCancellationOutcome: String, Sendable, Codable, Equatable {
+    /// 還在排隊 → 已從佇列移除，終態已經寫入 DB 且事件已發出。
+    case canceled
+    /// 正在執行 → 取消已送達執行中的 task；終態由該 task 自己收斂後寫入。
+    case cancellationRequested
+    /// 這個 job 已經在終態（done / failed / canceled），沒有東西可取消。
+    case alreadyFinished
+    /// 沒有這個 job。
+    case notFound
+}
+
+/// Accepts jobs, assigns compute resources, and dispatches them to focused
+/// pipeline collaborators. Pipeline implementation and persistence do not live
+/// in this actor.
+public actor JobOrchestrator {
     private struct PendingJob: Sendable {
         var jobId: String
         var recordingId: String
@@ -36,11 +95,14 @@ public actor JobOrchestrator {
         var jobId: String
         var recordingId: String
         var chain: [String]
+        var sourceArtifactId: String?
+        var manualOverride: ManualOverridePolicy
     }
 
     private struct IdentifyJob: Sendable {
         var jobId: String
         var recordingId: String
+        var manualOverride: ManualOverridePolicy
     }
 
     private struct SummarizeJob: Sendable {
@@ -58,51 +120,113 @@ public actor JobOrchestrator {
 
         var jobId: String {
             switch self {
-            case .transcribe(let job): return job.jobId
-            case .retranscribe(let job): return job.jobId
-            case .postprocess(let job): return job.jobId
-            case .identify(let job): return job.jobId
-            case .summarize(let job): return job.jobId
+            case .transcribe(let job): job.jobId
+            case .retranscribe(let job): job.jobId
+            case .postprocess(let job): job.jobId
+            case .identify(let job): job.jobId
+            case .summarize(let job): job.jobId
             }
         }
     }
 
-    private var queue: [WorkItem] = []
-    private var isProcessing = false
-    private var activeItem: WorkItem?
+    private let scheduler: JobScheduler<WorkItem>
+    private let jobs: JobRepository
+    private let recordings: RecordingRepository
     private let settings: SettingsRepository
-    private let hotwordBuilder: HotwordPromptBuilder
+    private let postProcess: PostProcessRegistry
+    private let managedAudio: ManagedAudioStore
+    private let lifecycle: JobLifecycle
+    private let transcriptionJobs: TranscriptionJobPipeline
+    private let identification: IdentificationPipeline
+    private let postProcessing: PostProcessingPipeline
+    private let summaryJobs: SummaryJobPipeline
 
-    /// 重跑辨識時，新分群併回人工 cluster 的最低 cosine（同錄音同語者 ~0.99、
-    /// 同麥克風不同人 ~0.48——兩側 margin 都很大）。
-    static let manualAbsorbThreshold = 0.8
+    /// 執行中 job 的 task handle。key 與 scheduler 的 active 集合一一對應，
+    /// 由 `releaseActive(id:)` 這唯一出口同步移除。
+    ///
+    /// 存在 orchestrator 而不是 `JobScheduler` 的關鍵理由：`Task { }` 在 actor 方法裡
+    /// 建立時會繼承該 actor 的 isolation，所以「建立 Task」與「記錄 handle」之間
+    /// **沒有任何 await**——不存在「已 active、但還沒有 handle」的可取消空窗。
+    private var activeTasks: [String: Task<Void, Never>] = [:]
+    /// 已經送出取消、但 task 還沒收斂完的 job。
+    /// 用途有二：(a) UI 顯示「停止中」；(b) enqueue 去重時不得把垂死的 job 當成現行 job 回傳。
+    private var cancellationRequested: Set<String> = []
 
     public init(
         database: AppDatabase,
-        engine: any TranscriptionEngine,
+        transcriptionBackend: any TranscriptionBackend,
+        chunkPlanner: any ChunkPlanning = EnergyAwareChunkPlanner(),
         speakerEngine: (any SpeakerAttributionEngine)? = nil,
         summaryEngine: any SummaryEngine = FoundationModelSummaryEngine(),
+        postProcess: PostProcessRegistry,
         dataDirectory: URL,
         bus: JobEventBus
     ) {
-        self.engine = engine
-        self.speakerEngine = speakerEngine
-        self.summaryEngine = summaryEngine
-        self.persons = PersonRepository(database)
-        self.summaries = SummaryRepository(database)
-        self.preparer = AudioPreparer(dataDirectory: dataDirectory)
-        self.bus = bus
-        self.jobs = JobRepository(database)
-        self.recordings = RecordingRepository(database)
-        self.transcripts = TranscriptRepository(database)
-        self.speakers = SpeakerRepository(database)
-        self.identity = IdentityService(database)
+        let jobs = JobRepository(database)
+        let recordings = RecordingRepository(database)
+        let transcripts = TranscriptRepository(database)
+        let artifacts = ArtifactRepository(database)
+        let speakers = SpeakerRepository(database)
+        let persons = PersonRepository(database)
+        let summaries = SummaryRepository(database)
+        let pipelineWrites = PipelineWriteRepository(database)
+        let identity = IdentityService(database)
+        let managedAudio = ManagedAudioStore(dataDirectory: dataDirectory)
+        let lifecycle = JobLifecycle(jobs: jobs, bus: bus)
+        let postProcessing = PostProcessingPipeline(
+            registry: postProcess,
+            recordings: recordings,
+            transcripts: transcripts,
+            artifacts: artifacts,
+            summaryEngine: summaryEngine,
+            lifecycle: lifecycle)
+        let identification = IdentificationPipeline(
+            engine: speakerEngine,
+            managedAudio: managedAudio,
+            recordings: recordings,
+            transcripts: transcripts,
+            speakers: speakers,
+            pipelineWrites: pipelineWrites,
+            identity: identity,
+            lifecycle: lifecycle)
+
+        self.scheduler = JobScheduler()
+        self.jobs = jobs
+        self.recordings = recordings
         self.settings = SettingsRepository(database)
-        self.hotwordBuilder = HotwordPromptBuilder(database: database)
+        self.postProcess = postProcess
+        self.managedAudio = managedAudio
+        self.lifecycle = lifecycle
+        self.identification = identification
+        self.postProcessing = postProcessing
+        self.summaryJobs = SummaryJobPipeline(
+            recordings: recordings,
+            transcripts: transcripts,
+            artifacts: artifacts,
+            speakers: speakers,
+            persons: persons,
+            summaries: summaries,
+            summaryEngine: summaryEngine,
+            postProcess: postProcess,
+            lifecycle: lifecycle)
+        self.transcriptionJobs = TranscriptionJobPipeline(
+            backend: transcriptionBackend,
+            chunkPlanner: chunkPlanner,
+            managedAudio: managedAudio,
+            preparer: AudioPreparer(dataDirectory: dataDirectory),
+            recordings: recordings,
+            transcripts: transcripts,
+            pipelineWrites: pipelineWrites,
+            hotwordBuilder: HotwordPromptBuilder(database: database),
+            postProcessing: postProcessing,
+            identification: identification,
+            lifecycle: lifecycle)
     }
 
-    /// 建立錄音與任務並排入佇列。回傳後任務即在背景執行。
-    /// - Parameter chain: 後處理 chain。nil＝settings 的預設（未設則 registry 預設）；[]＝跳過。
+    /// Creates a recording and schedules file transcription.
+    ///
+    /// `chain == nil` resolves the configured default; an empty chain means no
+    /// post-processing.
     public func enqueueTranscription(
         fileURL: URL,
         title: String? = nil,
@@ -114,195 +238,316 @@ public actor JobOrchestrator {
             throw MaskError.fileNotFound(fileURL.path)
         }
         let recording = RecordingRecord(
-            title: title ?? fileURL.deletingPathExtension().lastPathComponent,
+            title:
+                title
+                ?? fileURL.deletingPathExtension().lastPathComponent,
             sourceType: .file,
             originalFilePath: fileURL.path,
-            collectionId: collectionId
-        )
+            collectionId: collectionId)
         try await recordings.insert(recording)
 
-        let job = JobRecord(kind: .transcribeFile, recordingId: recording.id)
+        let job = JobRecord(
+            kind: .transcribeFile,
+            recordingId: recording.id)
         try await jobs.insert(job)
-
-        let resolvedChain: [String]
-        if let chain {
-            resolvedChain = chain
-        } else {
-            let raw = try? await settings.get(SettingsRepository.Key.postprocessDefaultChain)
-            resolvedChain = PostProcessRegistry.parseChain(raw ?? nil)
-        }
-
-        queue.append(
-            .transcribe(
+        let resolvedChain = await resolveChain(chain)
+        await scheduler.enqueue(
+            id: job.id,
+            value: .transcribe(
                 PendingJob(
-                    jobId: job.id, recordingId: recording.id,
-                    sourceURL: fileURL, options: options, chain: resolvedChain
-                )))
-        processNextIfIdle()
+                    jobId: job.id,
+                    recordingId: recording.id,
+                    sourceURL: fileURL,
+                    options: options,
+                    chain: resolvedChain)),
+            lane: transcriptionJobs.schedulingLane(
+                chain: resolvedChain),
+            serializationKey: recording.id)
+        await dispatchReady()
         return (job.id, recording.id)
     }
 
-    /// 重新轉錄既有錄音——pipeline 從頭重跑。
-    /// 新逐字稿產出時會重置全部下游：舊 transcripts（含人工編修文字、cascade 連帶
-    /// segments 與 embeddings）與全部語者 cluster（含人工指派）都會清掉重建；
-    /// 人物與 voiceprints 是跨錄音知識，保留——新 cluster 會自動再比對回來。
-    /// 同錄音已有排隊／執行中的重新轉錄時回傳既有任務。
+    /// Re-runs the full transcription pipeline. Existing downstream state is
+    /// reset only when the new transcript is ready to persist.
+    ///
+    /// - Important: 這條路徑**等同文字與語者兩層同時 overwrite，而且文字 lineage
+    ///   一併銷毀**：`replaceTranscriptAndResetDownstream` 會刪掉整份 transcript，
+    ///   cascade 掉整棵 `text_artifacts` 樹與全部 cluster，segment id 也全部重生。
+    ///   因此這裡刻意**不接受** `manualOverride`——`.preserve` 在語義上無法定義，
+    ///   加了參數只會做出一個永遠無效的承諾。
     public func enqueueRetranscribe(
         recordingId: String,
         options: TranscriptionOptions = TranscriptionOptions(),
         chain: [String]? = nil
     ) async throws -> String {
-        func matches(_ item: WorkItem?) -> String? {
-            if case .retranscribe(let job) = item, job.recordingId == recordingId {
-                return job.jobId
-            }
-            return nil
+        let scheduled = await scheduler.snapshot()
+        // 已送出取消、還在收斂的 job 仍然在 snapshot 裡；把它當成現行 job 回傳，
+        // 使用者「取消後立刻重跑」會拿回那個垂死 job 的 id，然後看它變成 canceled。
+        if let existing = scheduled.active.lazy.filter({
+            !self.cancellationRequested.contains($0.id)
+        }).compactMap({
+            self.retranscriptionJobId(
+                for: $0.value,
+                recordingId: recordingId)
+        }).first {
+            return existing
         }
-        if let existing = matches(activeItem) { return existing }
-        for item in queue {
-            if let existing = matches(item) { return existing }
+        if let existing = scheduled.queued.lazy.compactMap({
+            self.retranscriptionJobId(
+                for: $0.value,
+                recordingId: recordingId)
+        }).first {
+            return existing
         }
 
-        guard let recording = try await recordings.fetch(id: recordingId) else {
+        guard let recording = try await recordings.fetch(id: recordingId)
+        else {
             throw MaskError.jobNotFound("錄音 \(recordingId)")
         }
-        let hasAudio = [recording.storedAudioPath, recording.originalFilePath]
-            .compactMap { $0 }
-            .contains { FileManager.default.fileExists(atPath: $0) }
-        guard hasAudio else {
-            throw MaskError.fileNotFound(
-                recording.storedAudioPath ?? recording.originalFilePath ?? recordingId)
+        let managedURL = managedAudio.audioURL(for: recordingId)
+        let hasManagedAudio =
+            FileManager.default.fileExists(atPath: managedURL.path)
+        let hasOriginalAudio =
+            recording.originalFilePath.map {
+                FileManager.default.fileExists(atPath: $0)
+            } ?? false
+        guard hasManagedAudio || hasOriginalAudio else {
+            throw MaskError.fileNotFound(managedURL.path)
         }
 
-        let resolvedChain: [String]
-        if let chain {
-            resolvedChain = chain
-        } else {
-            let raw = try? await settings.get(SettingsRepository.Key.postprocessDefaultChain)
-            resolvedChain = PostProcessRegistry.parseChain(raw ?? nil)
-        }
-
-        let job = JobRecord(kind: .retranscribe, recordingId: recordingId)
+        let job = JobRecord(
+            kind: .retranscribe,
+            recordingId: recordingId)
         try await jobs.insert(job)
-        queue.append(
-            .retranscribe(
+        let resolvedChain = await resolveChain(chain)
+        await scheduler.enqueue(
+            id: job.id,
+            value: .retranscribe(
                 RetranscribeJob(
-                    jobId: job.id, recordingId: recordingId,
-                    options: options, chain: resolvedChain)))
-        processNextIfIdle()
+                    jobId: job.id,
+                    recordingId: recordingId,
+                    options: options,
+                    chain: resolvedChain)),
+            lane: transcriptionJobs.schedulingLane(
+                chain: resolvedChain),
+            serializationKey: recordingId)
+        await dispatchReady()
         return job.id
     }
 
-    /// 對既有錄音的 active transcript 重跑後處理 chain。
+    /// `manualOverride` 預設 `.preserve` 是刻意的安全支點：所有既有呼叫端不改一行
+    /// 就仍然正確，而未來忘記傳參數的呼叫端永遠倒向安全側。
+    /// policy 會寫進 `JobRecord.payload`，重試才能重建同樣的意圖。
     public func enqueuePostprocess(
         recordingId: String,
-        chain: [String]
+        chain: [String],
+        sourceArtifactId: String? = nil,
+        manualOverride: ManualOverridePolicy = .preserve
     ) async throws -> String {
-        guard let recording = try await recordings.fetch(id: recordingId) else {
+        guard let recording = try await recordings.fetch(id: recordingId)
+        else {
             throw MaskError.jobNotFound("錄音 \(recordingId)")
         }
+        // 「還沒轉錄」是呼叫端改請求就能修好的前置條件（先去轉錄），不是引擎故障。
+        // 用 engineReturnedNoResult 會被 ErrorResponder 映成 500 並記成伺服器錯誤。
         guard recording.activeTranscriptId != nil else {
-            throw MaskError.engineReturnedNoResult
+            throw MaskError.invalidInput("此錄音尚無轉錄結果")
         }
-        let job = JobRecord(kind: .postprocess, recordingId: recordingId)
+
+        let payload = PostprocessJobPayload(
+            chain: chain,
+            sourceArtifactId: sourceArtifactId,
+            manualOverride: manualOverride)
+        let payloadData = try JSONEncoder().encode(payload)
+        let job = JobRecord(
+            kind: .postprocess,
+            recordingId: recordingId,
+            payload: String(decoding: payloadData, as: UTF8.self))
         try await jobs.insert(job)
-        queue.append(
-            .postprocess(
-                PostprocessJob(jobId: job.id, recordingId: recordingId, chain: chain)))
-        processNextIfIdle()
+        await scheduler.enqueue(
+            id: job.id,
+            value: .postprocess(
+                PostprocessJob(
+                    jobId: job.id,
+                    recordingId: recordingId,
+                    chain: chain,
+                    sourceArtifactId: sourceArtifactId,
+                    manualOverride: manualOverride)),
+            lane: .localCompute,
+            serializationKey: recordingId)
+        await dispatchReady()
         return job.id
     }
 
-    /// 重跑完整離線 diarization 與 voiceprint 抽取；人工修正保留。
-    public func enqueueIdentify(recordingId: String) async throws -> String {
-        guard speakerEngine != nil else {
-            throw MaskError.engineReturnedNoResult
-        }
-        guard let recording = try await recordings.fetch(id: recordingId),
-            recording.activeTranscriptId != nil
-        else {
-            throw MaskError.jobNotFound("錄音 \(recordingId) 或其轉錄")
-        }
-        let job = JobRecord(kind: .identify, recordingId: recordingId)
-        try await jobs.insert(job)
-        queue.append(.identify(IdentifyJob(jobId: job.id, recordingId: recordingId)))
-        processNextIfIdle()
-        return job.id
-    }
-
-    /// 生成摘要（按需；重新生成即覆蓋）。
-    /// 同（錄音, 模板）已在排隊或執行中就回傳既有任務——重複按「生成」不疊加。
-    public func enqueueSummarize(
-        recordingId: String, template: SummaryTemplate
+    /// `manualOverride: .overwrite` 會清掉這份錄音全部的人工語者結果，**不可還原**
+    /// （語者層沒有版本歷程）。只能來自使用者明示且已在 UI 確認過的動作。
+    public func enqueueIdentify(
+        recordingId: String,
+        manualOverride: ManualOverridePolicy = .preserve
     ) async throws -> String {
-        func matches(_ item: WorkItem?) -> String? {
-            if case .summarize(let job) = item,
-                job.recordingId == recordingId, job.template == template
-            {
-                return job.jobId
-            }
-            return nil
+        guard identification.isAvailable else {
+            throw MaskError.engineReturnedNoResult
         }
-        if let existing = matches(activeItem) { return existing }
-        for item in queue {
-            if let existing = matches(item) { return existing }
+        // 兩種前置條件的狀態碼不同，不可合併：「id 打錯」是 404、
+        // 「錄音在但還沒轉錄」是 400。合併成 jobNotFound 會讓呼叫端分不出這兩件事。
+        guard let recording = try await recordings.fetch(id: recordingId) else {
+            throw MaskError.notFound("錄音 \(recordingId)")
+        }
+        guard recording.activeTranscriptId != nil else {
+            throw MaskError.invalidInput("此錄音尚無轉錄結果")
+        }
+        let payloadData = try JSONEncoder().encode(
+            IdentifyJobPayload(manualOverride: manualOverride))
+        let job = JobRecord(
+            kind: .identify,
+            recordingId: recordingId,
+            payload: String(decoding: payloadData, as: UTF8.self))
+        try await jobs.insert(job)
+        await scheduler.enqueue(
+            id: job.id,
+            value: .identify(
+                IdentifyJob(
+                    jobId: job.id,
+                    recordingId: recordingId,
+                    manualOverride: manualOverride)),
+            lane: .localCompute,
+            serializationKey: recordingId)
+        await dispatchReady()
+        return job.id
+    }
+
+    /// Duplicate requests for the same recording and template share one job.
+    public func enqueueSummarize(
+        recordingId: String,
+        template: SummaryTemplate
+    ) async throws -> String {
+        let scheduled = await scheduler.snapshot()
+        if let existing = scheduled.active.lazy.filter({
+            !self.cancellationRequested.contains($0.id)
+        }).compactMap({
+            self.summaryJobId(
+                for: $0.value,
+                recordingId: recordingId,
+                template: template)
+        }).first {
+            return existing
+        }
+        if let existing = scheduled.queued.lazy.compactMap({
+            self.summaryJobId(
+                for: $0.value,
+                recordingId: recordingId,
+                template: template)
+        }).first {
+            return existing
         }
 
-        guard let recording = try await recordings.fetch(id: recordingId),
-            recording.activeTranscriptId != nil
-        else {
-            throw MaskError.jobNotFound("錄音 \(recordingId) 或其轉錄")
+        guard let recording = try await recordings.fetch(id: recordingId) else {
+            throw MaskError.notFound("錄音 \(recordingId)")
+        }
+        guard recording.activeTranscriptId != nil else {
+            throw MaskError.invalidInput("此錄音尚無可摘要的轉錄結果")
         }
         let job = JobRecord(
-            kind: .summarize, recordingId: recordingId, payload: template.rawValue)
+            kind: .summarize,
+            recordingId: recordingId,
+            payload: template.rawValue)
         try await jobs.insert(job)
-        queue.append(
-            .summarize(
-                SummarizeJob(jobId: job.id, recordingId: recordingId, template: template)))
-        processNextIfIdle()
+        await scheduler.enqueue(
+            id: job.id,
+            value: .summarize(
+                SummarizeJob(
+                    jobId: job.id,
+                    recordingId: recordingId,
+                    template: template)),
+            lane: .localCompute,
+            serializationKey: recordingId)
+        await dispatchReady()
         return job.id
     }
 
-    /// 啟動時收拾上一個 session 留下的未完成任務（否則永遠顯示進行中）。
-    /// 只在長駐 host（App／serve）啟動時呼叫；一次性 CLI 不呼叫，
-    /// 避免與同一個 DB 上正在跑的 App 互相誤殺。
-    public func recoverInterruptedJobs() async {
-        guard let stale = try? await jobs.unfinished() else { return }
-        let interruptionMessage = String(localized: "App 重新啟動時中斷，請重新執行")
+    /// Marks jobs left unfinished before this host session started as failed.
+    ///
+    /// The cutoff prevents a delayed startup task from killing work that was
+    /// enqueued by the current App/UI or HTTP server.
+    public func recoverInterruptedJobs(
+        createdBefore sessionStartedAt: Date = Date()
+    ) async {
+        guard
+            let stale = try? await jobs.unfinished(
+                createdBefore: sessionStartedAt)
+        else { return }
+        let interruptionMessage = String(
+            localized: "App 重新啟動時中斷，請重新執行")
         for job in stale {
-            try? await jobs.updateState(
-                id: job.id, state: .failed, error: interruptionMessage)
-            await bus.publish(
-                .failed(jobId: job.id, message: interruptionMessage))
+            await lifecycle.terminate(
+                jobId: job.id, .failed(message: interruptionMessage))
         }
     }
 
-    /// 取消排隊中的任務（執行中的任務 M2 尚不支援中斷）。
-    /// - Returns: true 表示成功從佇列移除。
-    public func cancelQueued(jobId: String) async throws -> Bool {
-        guard let index = queue.firstIndex(where: { $0.jobId == jobId }) else {
-            return false
+    /// 取消任務——排隊中與執行中都吃。
+    ///
+    /// 排隊中：先離開佇列（保證永遠不會被 dispatch），再寫終態。順序反過來會出現
+    /// 「DB 說 canceled、scheduler 還是把它 dispatch 出去」，那是最糟的狀態；
+    /// 照這個順序，最壞只是「已離開佇列、DB 還寫著 queued」的幽靈 row，
+    /// 它永遠不會執行，下次開機由 `recoverInterruptedJobs` 收斂。
+    ///
+    /// 執行中：只送出 `Task.cancel()`；**終態一律由執行中的 task 自己寫**，
+    /// 避免兩個寫入者打架造成 canceled → failed 的狀態跳動與重複的終態事件。
+    @discardableResult
+    public func cancel(jobId: String) async throws -> JobCancellationOutcome {
+        if let task = activeTasks[jobId] {
+            cancellationRequested.insert(jobId)
+            task.cancel()
+            return .cancellationRequested
         }
-        queue.remove(at: index)
-        // fallthrough 到下方共用處理
-        try await jobs.updateState(id: jobId, state: .canceled)
-        await bus.publish(.stateChanged(jobId: jobId, state: .canceled, stage: nil))
-        return true
+        if await scheduler.cancelQueued(id: jobId) {
+            await lifecycle.terminate(jobId: jobId, .canceled)
+            return .canceled
+        }
+        // 補救：上一步的 await 期間這個 job 可能剛好被 dispatch 出去。
+        if let task = activeTasks[jobId] {
+            cancellationRequested.insert(jobId)
+            task.cancel()
+            return .cancellationRequested
+        }
+        guard try await jobs.fetch(id: jobId) != nil else { return .notFound }
+        // 非終態卻既不在佇列也不在 active＝上一輪 session 留下的孤兒 row。
+        // 這裡刻意不改狀態——那是 recoverInterruptedJobs 的責任，在這裡改會與
+        // 正在啟動的恢復流程打架。
+        return .alreadyFinished
     }
 
-    /// 等待指定 job 結束（CLI 用）。回傳最終 JobRecord。
-    public func waitUntilFinished(jobId: String) async throws -> JobRecord {
-        let stream = await bus.subscribe()
-        // 先檢查一次，避免訂閱前已結束
-        if let job = try await jobs.fetch(id: jobId), job.state.isTerminal {
+    /// - Important: 不變式——回傳的 record 一定 `state.isTerminal == true`。
+    ///   任何持久化故障下都不會 hang，也不會回傳一筆非終態的 record 騙呼叫端。
+    public func waitUntilFinished(
+        jobId: String
+    ) async throws -> JobRecord {
+        let stream = await lifecycle.bus.subscribe()
+        if let job = try await jobs.fetch(id: jobId),
+            job.state.isTerminal
+        {
             return job
         }
         for await event in stream {
-            guard event.jobId == jobId else { continue }
+            guard event.concerns(jobId: jobId) else { continue }
             switch event {
-            case .completed, .failed:
-                if let job = try await jobs.fetch(id: jobId) { return job }
-            default:
+            case .resync:
+                if let job = try await jobs.fetch(id: jobId),
+                    job.state.isTerminal
+                {
+                    return job
+                }
+            case .completed:
+                return await reconcile(
+                    jobId: jobId, expected: .done, message: nil)
+            case .failed(_, let message):
+                return await reconcile(
+                    jobId: jobId, expected: .failed, message: message)
+            case .stateChanged(_, let state, _) where state.isTerminal:
+                return await reconcile(
+                    jobId: jobId, expected: state, message: nil)
+            case .stateChanged, .progress, .partialSegmentsReset,
+                .partialSegments, .summaryToken:
                 continue
             }
         }
@@ -312,654 +557,160 @@ public actor JobOrchestrator {
         return job
     }
 
-    // MARK: - 佇列處理
-
-    private func processNextIfIdle() {
-        guard !isProcessing, !queue.isEmpty else { return }
-        isProcessing = true
-        let next = queue.removeFirst()
-        activeItem = next
-        Task {
-            switch next {
-            case .transcribe(let pending):
-                await self.run(pending)
-            case .retranscribe(let job):
-                await self.runRetranscribe(job)
-            case .postprocess(let job):
-                await self.runPostprocess(job)
-            case .identify(let job):
-                await self.runIdentify(job)
-            case .summarize(let job):
-                await self.runSummarize(job)
-            }
-            self.didFinishProcessing()
-        }
-    }
-
-    private func didFinishProcessing() {
-        isProcessing = false
-        activeItem = nil
-        processNextIfIdle()
-    }
-
-    private func run(_ pending: PendingJob) async {
-        do {
-            // decoding
-            try await transition(pending.jobId, to: .decoding, progress: 0)
-            let prepared = try await prepareAudio(
-                source: pending.sourceURL, recordingId: pending.recordingId)
-            let recording = try? await recordings.fetch(id: pending.recordingId)
-            let options = await applyingHotwords(
-                to: pending.options, collectionId: recording?.collectionId)
-            try await transcribeAndFinish(
-                jobId: pending.jobId,
-                recordingId: pending.recordingId,
-                wavURL: prepared.wavURL,
-                durationSeconds: prepared.durationSeconds,
-                options: options,
-                chain: pending.chain,
-                resetDownstreamBeforePersist: false
-            )
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            try? await jobs.updateState(id: pending.jobId, state: .failed, error: message)
-            await bus.publish(.failed(jobId: pending.jobId, message: message))
-        }
-    }
-
-    /// 重新轉錄：優先用既有音訊副本（已是 16k mono wav）；副本遺失才從原始檔重新解碼。
-    private func runRetranscribe(_ job: RetranscribeJob) async {
-        do {
-            guard let recording = try await recordings.fetch(id: job.recordingId) else {
-                throw MaskError.jobNotFound("錄音 \(job.recordingId)")
-            }
-
-            let wavURL: URL
-            let durationSeconds: Double
-            if let stored = recording.storedAudioPath,
-                FileManager.default.fileExists(atPath: stored)
-            {
-                wavURL = URL(fileURLWithPath: stored)
-                durationSeconds = recording.durationSeconds
-            } else if let original = recording.originalFilePath,
-                FileManager.default.fileExists(atPath: original)
-            {
-                try await transition(job.jobId, to: .decoding, progress: 0)
-                let prepared = try await prepareAudio(
-                    source: URL(fileURLWithPath: original), recordingId: job.recordingId)
-                wavURL = prepared.wavURL
-                durationSeconds = prepared.durationSeconds
-            } else {
-                throw MaskError.fileNotFound(
-                    recording.storedAudioPath ?? recording.originalFilePath ?? job.recordingId)
-            }
-
-            let options = await applyingHotwords(
-                to: job.options, collectionId: recording.collectionId)
-            try await transcribeAndFinish(
-                jobId: job.jobId,
-                recordingId: job.recordingId,
-                wavURL: wavURL,
-                durationSeconds: durationSeconds,
-                options: options,
-                chain: job.chain,
-                resetDownstreamBeforePersist: true
-            )
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
-            await bus.publish(.failed(jobId: job.jobId, message: message))
-        }
-    }
-
-    /// 解碼並落地音訊副本＋peaks，回寫 recording 的路徑與時長。
-    private func prepareAudio(source: URL, recordingId: String) async throws -> PreparedAudio {
-        let preparer = self.preparer
-        let prepared = try await Task.detached(priority: .userInitiated) {
-            try preparer.prepare(source: source, recordingId: recordingId)
-        }.value
-        if var recording = try await recordings.fetch(id: recordingId) {
-            recording.storedAudioPath = prepared.wavURL.path
-            recording.peaksPath = prepared.peaksURL.path
-            recording.durationSeconds = prepared.durationSeconds
-            try await recordings.update(recording)
-        }
-        return prepared
-    }
-
-    /// 轉錄共用尾段：引擎串流 → 落地 transcript → 語者辨識 → 後處理 → done。
-    /// - Parameter resetDownstreamBeforePersist: 重新轉錄時為 true——新結果落地前
-    ///   刪除舊 transcripts（cascade segments＋embeddings）與全部 cluster（含人工）；
-    ///   pipeline 上游失效，下游一律重置（人物與 voiceprints 保留）。
-    ///   放在轉錄成功「之後」才重置，轉錄中途失敗不會弄丟既有資料。
-    /// Fills `options.prompt` with the scene's assembled hotword prompt, unless a prompt was
-    /// already set explicitly. Best-effort: any failure leaves options untouched so hotwords
-    /// never block transcription. A `nil` collectionId resolves to the default scene.
-    private func applyingHotwords(
-        to options: TranscriptionOptions, collectionId: String?
-    ) async -> TranscriptionOptions {
-        guard options.prompt == nil else { return options }
-        let assembled = (try? await hotwordBuilder.prompt(forCollection: collectionId)).flatMap { $0 }
-        guard let prompt = assembled else { return options }
-        var updated = options
-        updated.prompt = prompt
-        return updated
-    }
-
-    private func transcribeAndFinish(
+    /// bus 說終態、DB 說 running 的分歧一律往 bus 的版本修：bus 是低延遲事實，
+    /// DB 是持久事實，而 executor 的實際結果只有 bus 那一份。
+    private func reconcile(
         jobId: String,
-        recordingId: String,
-        wavURL: URL,
-        durationSeconds: Double,
-        options: TranscriptionOptions,
-        chain: [String],
-        resetDownstreamBeforePersist: Bool
-    ) async throws {
-        // transcribing（進度映射 0.05 → 0.95）
-        try await transition(jobId, to: .transcribing, progress: 0.05)
-        var result: TranscriptionResult?
-        var lastDBWrite = ContinuousClock.now
-        // chain 中的快速步驟（簡轉繁等）即時套用在逐段顯示上
-        let streamingSteps = PostProcessRegistry.streamingSteps(for: chain)
-
-        for try await event in engine.transcribe(
-            audioURL: wavURL,
-            durationSeconds: durationSeconds,
-            options: options
-        ) {
-            switch event {
-            case .progress(let fraction, let detail):
-                let overall = 0.05 + fraction * 0.65
-                await bus.publish(
-                    .progress(jobId: jobId, fraction: overall, detail: detail))
-                if ContinuousClock.now - lastDBWrite > .milliseconds(500) {
-                    try? await jobs.updateProgress(id: jobId, progress: overall)
-                    lastDBWrite = ContinuousClock.now
-                }
-            case .partial(let segments):
-                var display = segments
-                if !streamingSteps.isEmpty {
-                    for index in display.indices {
-                        display[index].text = await PostProcessRegistry.apply(
-                            streamingSteps, to: display[index].text)
-                    }
-                }
-                await bus.publish(
-                    .partialSegments(jobId: jobId, segments: display))
-            case .finished(let final):
-                result = final
-            }
+        expected: JobRecord.State,
+        message: String?
+    ) async -> JobRecord {
+        if let job = try? await jobs.fetch(id: jobId), job.state.isTerminal {
+            return job
         }
-        guard let result else { throw MaskError.engineReturnedNoResult }
-
-        if resetDownstreamBeforePersist {
-            try await transcripts.deleteAll(recordingId: recordingId)
-            try await speakers.deleteAllClusters(recordingId: recordingId)
+        try? await jobs.updateState(
+            id: jobId, state: expected, error: message)
+        if let job = try? await jobs.fetch(id: jobId), job.state.isTerminal {
+            return job
         }
-
-        // 落地 transcript + segments
-        let transcript = TranscriptRecord(
-            recordingId: recordingId, engine: "moss", chunking: .file)
-        let segmentRecords = result.segments.enumerated().map { index, segment in
-            SegmentRecord(
-                transcriptId: transcript.id,
-                idx: index,
-                startTime: segment.start,
-                endTime: segment.end,
-                textRaw: segment.text,
-                charCount: TextMetrics.charCount(segment.text),
-                chunkIndex: segment.chunkIndex,
-                localSpeakerLabel: segment.speakerLabel
-            )
-        }
-        try await transcripts.insertTranscript(transcript, segments: segmentRecords)
-
-        // embedding + identifying（0.70 → 0.85）
-        if speakerEngine != nil {
-            try await transition(jobId, to: .embedding, progress: 0.70)
-            try await runIdentification(
-                jobId: jobId,
-                recordingId: recordingId,
-                transcriptId: transcript.id,
-                embeddingRange: 0.70..<0.78,
-                identifyRange: 0.78..<0.85
-            )
-        }
-
-        // postprocessing（0.85 → 1.0）
-        if !chain.isEmpty {
-            try await transition(jobId, to: .postprocessing, progress: 0.85)
-            try await applyChain(
-                jobId: jobId, transcriptId: transcript.id,
-                chain: chain, progressRange: 0.85..<1.0)
-        }
-
-        try await jobs.updateState(id: jobId, state: .done, progress: 1.0)
-        await bus.publish(.stateChanged(jobId: jobId, state: .done, stage: nil))
-        await bus.publish(
-            .completed(
-                jobId: jobId,
-                recordingId: recordingId,
-                transcriptId: transcript.id
-            ))
+        var synthesized =
+            (try? await jobs.fetch(id: jobId))
+            ?? JobRecord(id: jobId, kind: .postprocess)
+        synthesized.state = expected
+        synthesized.error =
+            message ?? String(localized: "任務狀態寫入失敗")
+        synthesized.finishedAt = Date()
+        return synthesized
     }
 
-    private func runIdentify(_ job: IdentifyJob) async {
+    // MARK: - Dispatch
+
+    private func dispatchReady() async {
+        let ready = await scheduler.dequeueReady()
+        for scheduled in ready {
+            let task = Task { [weak self] in
+                await self?.execute(scheduled)
+                await self?.releaseActive(id: scheduled.id)
+                await self?.dispatchReady()
+            }
+            // ⚠️ 這一行與上面的 Task{} 之間不得插入任何 await：只要有 suspension，
+            // 就會出現「已 active 但沒有 handle」的空窗，此時的 cancel 會靜默失效。
+            activeTasks[scheduled.id] = task
+        }
+    }
+
+    /// active 狀態的唯一出口：handle、取消旗標、scheduler 佔用一起放掉。
+    ///
+    /// **取消路徑絕對不可以呼叫 `finishActive`**——lane 必須一路佔用到 task 真的
+    /// 收斂完，否則新 job 會在舊 job 還握著 GPU 狀態、還可能寫 DB 時搶進同一條 lane。
+    private func releaseActive(id: String) async {
+        activeTasks[id] = nil
+        cancellationRequested.remove(id)
+        await scheduler.finishActive(id: id)
+    }
+
+    /// 內部保證寫入終態，不再往外 throw。
+    private func execute(_ scheduled: ScheduledJob<WorkItem>) async {
+        let lifecycle = self.lifecycle
+        let transcriptionJobs = self.transcriptionJobs
+        let identification = self.identification
+        let postProcessing = self.postProcessing
+        let summaryJobs = self.summaryJobs
+
         do {
-            guard let recording = try await recordings.fetch(id: job.recordingId),
-                let transcriptId = recording.activeTranscriptId
-            else { throw MaskError.jobNotFound("錄音 \(job.recordingId)") }
-
-            try await transition(job.jobId, to: .embedding, progress: 0)
-            try await runIdentification(
-                jobId: job.jobId,
-                recordingId: job.recordingId,
-                transcriptId: transcriptId,
-                embeddingRange: 0.0..<0.5,
-                identifyRange: 0.5..<1.0
-            )
-            try await jobs.updateState(id: job.jobId, state: .done, progress: 1.0)
-            await bus.publish(.stateChanged(jobId: job.jobId, state: .done, stage: nil))
-            await bus.publish(
-                .completed(
-                    jobId: job.jobId, recordingId: job.recordingId, transcriptId: transcriptId))
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
-            await bus.publish(.failed(jobId: job.jobId, message: message))
-        }
-    }
-
-    /// 多視角 recording-level attribution → voiceprint → 持久人物比對。
-    /// MOSS 原始 label 保留供審計，但任何上游 cluster 都不是最終 identity。
-    private func runIdentification(
-        jobId: String,
-        recordingId: String,
-        transcriptId: String,
-        embeddingRange: Range<Double>,
-        identifyRange: Range<Double>
-    ) async throws {
-        guard let speakerEngine else { return }
-        guard let recording = try await recordings.fetch(id: recordingId),
-            let wavPath = recording.storedAudioPath
-        else { return }
-
-        let wavURL = URL(fileURLWithPath: wavPath)
-        let segments = try await transcripts.segments(transcriptId: transcriptId)
-        guard !segments.isEmpty else { return }
-
-        let embeddingSpan = embeddingRange.upperBound - embeddingRange.lowerBound
-        let attributionUpperBound = embeddingRange.lowerBound + embeddingSpan * 0.75
-        let eventBus = bus
-        let jobRepository = jobs
-        let evidenceSegments = segments.map {
-            SpeakerEvidenceSegment(
-                id: $0.id,
-                start: $0.startTime,
-                end: $0.endTime,
-                chunkIndex: $0.chunkIndex,
-                localSpeakerLabel: $0.localSpeakerLabel)
-        }
-        let attribution = try await speakerEngine.attribute(
-            audioURL: wavURL,
-            segments: evidenceSegments,
-            progress: { completed, total in
-                let fraction = Double(completed) / Double(max(total, 1))
-                let overall =
-                    embeddingRange.lowerBound
-                    + (attributionUpperBound - embeddingRange.lowerBound) * fraction
-                Task {
-                    await eventBus.publish(
-                        .progress(
-                            jobId: jobId,
-                            fraction: overall,
-                            detail: String(
-                                localized: "錄音級語者歸屬 \(completed)/\(total)")))
-                    try? await jobRepository.updateProgress(id: jobId, progress: overall)
-                }
-            })
-
-        let assignments = attribution.assignments
-        guard Set(assignments.map(\.segmentId)) == Set(segments.map(\.id)) else {
-            throw MaskError.speakerAnalysisFailed(String(localized: "無法替每段文字建立 recording identity"))
-        }
-        let assignedSpeakerIds = Set(assignments.map(\.speakerId))
-        guard assignedSpeakerIds.allSatisfy({
-            guard let centroid = attribution.speakerCentroids[$0] else { return false }
-            return !centroid.isEmpty && centroid.count == speakerEngine.dimensions
-        }) else {
-            throw MaskError.speakerAnalysisFailed(String(localized: "speaker centroid 不完整"))
-        }
-        let speakerBySegmentId = Dictionary(
-            uniqueKeysWithValues: assignments.map { ($0.segmentId, $0.speakerId) })
-
-        // 人工修正不拿來建立自動 voiceprint 視窗；它們的舊 voiceprint 已是獨立副本。
-        let automaticSegments = segments.filter { $0.clusterAssignedBy == .auto }
-        let windows = EmbeddingWindowBuilder.build(
-            segments: automaticSegments,
-            speakerBySegmentId: speakerBySegmentId)
-
-        var records: [SegmentEmbeddingRecord] = []
-        records.reserveCapacity(windows.count)
-
-        for (index, window) in windows.enumerated() {
-            let start = window.start
-            let end = window.end
-            let samples = try await Task.detached(priority: .userInitiated) {
-                try AudioSliceReader.read(url: wavURL, start: start, end: end)
-            }.value
-            guard samples.count >= 8000 else { continue }  // <0.5s 不抽
-            let vector = try await speakerEngine.embedding(for: samples)
-            records.append(
-                SegmentEmbeddingRecord(
-                    segmentId: window.anchorSegmentId,
-                    embedding: EmbeddingCodec.encode(vector),
-                    dims: vector.count,
-                    windowSeconds: window.seconds
-                ))
-
-            if index % 5 == 4 {
-                let fraction =
-                    attributionUpperBound
-                    + (embeddingRange.upperBound - attributionUpperBound)
-                    * Double(index + 1) / Double(max(windows.count, 1))
-                await bus.publish(
-                    .progress(
-                        jobId: jobId, fraction: fraction,
-                        detail: String(localized: "聲紋 \(index + 1)/\(windows.count)")))
-                try? await jobs.updateProgress(id: jobId, progress: fraction)
-            }
-        }
-        try await speakers.replaceEmbeddings(transcriptId: transcriptId, with: records)
-
-        // recording-level clusters ＋ 持久人物比對
-        try await transition(jobId, to: .identifying, progress: identifyRange.lowerBound)
-        let manuallyReferencedClusterIds = Set(
-            segments.compactMap {
-                $0.clusterAssignedBy == .manual ? $0.clusterId : nil
-            })
-        // 任一種人工痕跡都算「人工 cluster」：人物指派、人工搬入的段落、或人工改名。
-        // 這些會被保留並在下方吸收（absorb）比對得上的新自動結果，避免重跑後分裂。
-        let manualClusters = try await speakers.clusters(recordingId: recordingId)
-            .filter {
-                $0.assignmentMethod == .manual
-                    || manuallyReferencedClusterIds.contains($0.id)
-                    || $0.displayLabelOverride != nil
-            }
-        try await speakers.deleteNonManualClusters(recordingId: recordingId)
-
-        let candidates = try await identity.matchCandidates(collectionId: recording.collectionId)
-        let thresholds = await identity.thresholds()
-
-        struct RefinedSpeaker {
-            var id: String
-            var displayLabel: String
-            var segmentIds: [String]
-            var totalSeconds: Double
-            var centroid: [Float]
-        }
-
-        let segmentById = Dictionary(uniqueKeysWithValues: segments.map { ($0.id, $0) })
-        var orderedSpeakerIds: [String] = []
-        var seenSpeakerIds = Set<String>()
-        for segment in segments.sorted(by: { $0.idx < $1.idx }) {
-            if let speakerId = speakerBySegmentId[segment.id],
-                seenSpeakerIds.insert(speakerId).inserted
-            {
-                orderedSpeakerIds.append(speakerId)
-            }
-        }
-        let displayLabelBySpeaker = Dictionary(
-            uniqueKeysWithValues: orderedSpeakerIds.enumerated().map {
-                ($0.element, String(format: "S%02d", $0.offset + 1))
-            })
-        let refinedSpeakers: [RefinedSpeaker] = orderedSpeakerIds.compactMap { speakerId in
-            let segmentIds = assignments
-                .filter {
-                    $0.speakerId == speakerId
-                        && segmentById[$0.segmentId]?.clusterAssignedBy == .auto
-                }
-                .map(\.segmentId)
-            guard !segmentIds.isEmpty,
-                let centroid = attribution.speakerCentroids[speakerId],
-                let displayLabel = displayLabelBySpeaker[speakerId]
-            else { return nil }
-            let seconds = segmentIds.reduce(0.0) { partial, segmentId in
-                guard let segment = segmentById[segmentId] else { return partial }
-                return partial + max(0, segment.endTime - segment.startTime)
-            }
-            return RefinedSpeaker(
-                id: speakerId,
-                displayLabel: displayLabel,
-                segmentIds: segmentIds,
-                totalSeconds: seconds,
-                centroid: centroid)
-        }
-
-        let manualCentroids: [(record: SpeakerClusterRecord, vector: [Float])] =
-            manualClusters.compactMap { record in
-            guard let data = record.centroid,
-                let vector = EmbeddingCodec.decode(data, dims: record.dims ?? 256)
-            else { return nil }
-            return (record, vector)
-        }
-
-        // 一對一 greedy matching：高相似 speaker 併回人工 cluster，避免重跑後 chip 分裂。
-        let absorptionCandidates = refinedSpeakers.flatMap { speaker in
-            manualCentroids.map { manual in
-                (
-                    speakerId: speaker.id,
-                    manualId: manual.record.id,
-                    score: VectorMath.cosine(speaker.centroid, manual.vector)
-                )
-            }
-        }.filter { $0.score >= Self.manualAbsorbThreshold }
-            .sorted {
-                if $0.score != $1.score { return $0.score > $1.score }
-                if $0.speakerId != $1.speakerId { return $0.speakerId < $1.speakerId }
-                return $0.manualId < $1.manualId
-            }
-        var manualIdBySpeakerId: [String: String] = [:]
-        var usedManualIds = Set<String>()
-        for candidate in absorptionCandidates
-        where manualIdBySpeakerId[candidate.speakerId] == nil
-            && !usedManualIds.contains(candidate.manualId)
-        {
-            manualIdBySpeakerId[candidate.speakerId] = candidate.manualId
-            usedManualIds.insert(candidate.manualId)
-        }
-
-        for speaker in refinedSpeakers {
-            if let manualId = manualIdBySpeakerId[speaker.id] {
-                try await speakers.assignSegmentsAuto(
-                    segmentIds: speaker.segmentIds,
-                    clusterId: manualId)
-                let manualSeconds = segments.reduce(0.0) { partial, segment in
-                    guard segment.clusterAssignedBy == .manual, segment.clusterId == manualId else {
-                        return partial
-                    }
-                    return partial + max(0, segment.endTime - segment.startTime)
-                }
-                try await speakers.updateClusterStats(
-                    clusterId: manualId,
-                    displayLabel: speaker.displayLabel,
-                    totalSeconds: speaker.totalSeconds + manualSeconds,
-                    centroid: EmbeddingCodec.encode(speaker.centroid),
-                    dims: speaker.centroid.count)
-                continue
-            }
-
-            let record = SpeakerClusterRecord(
-                recordingId: recordingId,
-                displayLabel: speaker.displayLabel,
-                centroid: EmbeddingCodec.encode(speaker.centroid),
-                dims: speaker.centroid.count,
-                totalSeconds: speaker.totalSeconds
-            )
-            try await speakers.insert(record)
-            try await speakers.assignSegmentsAuto(
-                segmentIds: speaker.segmentIds,
-                clusterId: record.id)
-            switch PersonMatcher.match(
-                centroid: speaker.centroid, candidates: candidates, thresholds: thresholds)
-            {
-            case .auto(let personId, let score):
-                try await speakers.updateAssignment(
-                    clusterId: record.id, personId: personId, method: .auto, confidence: score)
-            case .suggested(let personId, let score):
-                try await speakers.updateAssignment(
-                    clusterId: record.id, personId: personId, method: .suggested,
-                    confidence: score)
-            case .none:
-                break
-            }
-        }
-        let finalClusters = try await speakers.clusters(recordingId: recordingId)
-        await bus.publish(
-            .progress(
-                jobId: jobId, fraction: identifyRange.upperBound,
-                detail: String(localized: "高精度辨識出 \(finalClusters.count) 位語者")))
-    }
-
-    private func runSummarize(_ job: SummarizeJob) async {
-        do {
-            guard let recording = try await recordings.fetch(id: job.recordingId),
-                let transcriptId = recording.activeTranscriptId
-            else { throw MaskError.jobNotFound("錄音 \(job.recordingId)") }
-
-            try await transition(job.jobId, to: .postprocessing, progress: 0)
-            let segments = try await transcripts.segments(transcriptId: transcriptId)
-
-            // clusterId → 顯示名稱（人物名優先）
-            var speakerNames: [String: String] = [:]
-            for cluster in try await speakers.clusters(recordingId: job.recordingId) {
-                if let personId = cluster.personId,
-                    cluster.assignmentMethod != .suggested,
-                    let person = try await persons.fetch(id: personId)
-                {
-                    speakerNames[cluster.id] = person.name
-                } else {
-                    speakerNames[cluster.id] = cluster.effectiveLabel
-                }
-            }
-
-            let summarizer = Summarizer(engine: summaryEngine)
-            let bus = self.bus
-            let jobs = self.jobs
-            let jobId = job.jobId
-            let content = try await summarizer.summarize(
-                template: job.template,
-                segments: segments,
-                speakerNames: speakerNames,
-                title: recording.title,
-                progress: { fraction, detail in
-                    await bus.publish(
-                        .progress(jobId: jobId, fraction: fraction, detail: detail))
-                    try? await jobs.updateProgress(id: jobId, progress: fraction)
-                },
-                onStream: { chunk in
-                    await bus.publish(.summaryToken(jobId: jobId, text: chunk))
-                }
-            )
-
-            // 量化模型偶爾混入簡體字，輸出補一次 s2twp（Han 字以外不受影響）
-            let normalized = await PostProcessRegistry.apply(
-                PostProcessRegistry.steps(for: ["opencc_s2twp"]), to: content)
-
-            try await summaries.upsert(
-                SummaryRecord(
+            switch scheduled.value {
+            case .transcribe(let job):
+                try await transcriptionJobs.executeNew(
+                    jobId: job.jobId,
                     recordingId: job.recordingId,
-                    template: job.template.rawValue,
-                    content: normalized,
-                    engine: summaryEngine.engineName,
-                    transcriptFingerprint: Summarizer.fingerprint(
-                        transcriptId: transcriptId, segments: segments)
-                ))
-
-            try await jobs.updateState(id: job.jobId, state: .done, progress: 1.0)
-            await bus.publish(.stateChanged(jobId: job.jobId, state: .done, stage: nil))
-            await bus.publish(
-                .completed(
-                    jobId: job.jobId, recordingId: job.recordingId, transcriptId: transcriptId))
+                    sourceURL: job.sourceURL,
+                    options: job.options,
+                    chain: job.chain)
+            case .retranscribe(let job):
+                try await transcriptionJobs
+                    .executeRetranscription(
+                        jobId: job.jobId,
+                        recordingId: job.recordingId,
+                        options: job.options,
+                        chain: job.chain)
+            case .postprocess(let job):
+                try await postProcessing.execute(
+                    jobId: job.jobId,
+                    recordingId: job.recordingId,
+                    chain: job.chain,
+                    sourceArtifactId: job.sourceArtifactId,
+                    manualOverride: job.manualOverride)
+            case .identify(let job):
+                try await identification.executeStandalone(
+                    jobId: job.jobId,
+                    recordingId: job.recordingId,
+                    manualOverride: job.manualOverride)
+            case .summarize(let job):
+                // 本地大模型不能留在記憶體：成功與失敗兩條路徑都要釋放。
+                // 這裡刻意不自己吞掉錯誤——錯誤要交給下面的統一分類，否則取消
+                // summarize 會被記成 failed 且訊息是字面的 CancellationError()。
+                do {
+                    try await summaryJobs.execute(
+                        jobId: job.jobId,
+                        recordingId: job.recordingId,
+                        template: job.template)
+                } catch {
+                    await summaryJobs.releaseResources()
+                    throw error
+                }
+                await summaryJobs.releaseResources()
+            }
         } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
-            await bus.publish(.failed(jobId: job.jobId, message: message))
-        }
-        // 大模型工作結束就釋放（Bonsai 8B 常駐 ~2.5GB）
-        await summaryEngine.releaseResources()
-    }
-
-    private func runPostprocess(_ job: PostprocessJob) async {
-        do {
-            guard let recording = try await recordings.fetch(id: job.recordingId),
-                let transcriptId = recording.activeTranscriptId
-            else { throw MaskError.engineReturnedNoResult }
-
-            try await transition(job.jobId, to: .postprocessing, progress: 0)
-            try await applyChain(
-                jobId: job.jobId, transcriptId: transcriptId,
-                chain: job.chain, progressRange: 0.0..<1.0)
-            if job.chain.contains("fm_format") {
-                await summaryEngine.releaseResources()
-            }
-
-            try await jobs.updateState(id: job.jobId, state: .done, progress: 1.0)
-            await bus.publish(.stateChanged(jobId: job.jobId, state: .done, stage: nil))
-            await bus.publish(
-                .completed(
-                    jobId: job.jobId, recordingId: job.recordingId, transcriptId: transcriptId))
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-            try? await jobs.updateState(id: job.jobId, state: .failed, error: message)
-            await bus.publish(.failed(jobId: job.jobId, message: message))
-        }
-    }
-
-    /// 對 transcript 全部 segments 依序套 chain 寫入 textProcessed。
-    /// chain 為空＝清除既有後處理結果。
-    private func applyChain(
-        jobId: String, transcriptId: String, chain: [String], progressRange: Range<Double>
-    ) async throws {
-        let steps = PostProcessRegistry.steps(for: chain)
-        let segments = try await transcripts.segments(transcriptId: transcriptId)
-        guard !segments.isEmpty else { return }
-
-        var updates: [(segmentId: String, processed: String?)] = []
-        var lastEmit = ContinuousClock.now
-        let span = progressRange.upperBound - progressRange.lowerBound
-
-        for (index, segment) in segments.enumerated() {
-            if steps.isEmpty {
-                updates.append((segment.id, nil))
-                continue
-            }
-            var text = segment.textRaw
-            for step in steps {
-                text = try await step.process(text)
-            }
-            updates.append((segment.id, text))
-
-            if ContinuousClock.now - lastEmit > .milliseconds(300) {
-                let fraction =
-                    progressRange.lowerBound + span * Double(index + 1) / Double(segments.count)
-                await bus.publish(
-                    .progress(
-                        jobId: jobId, fraction: fraction,
-                        detail: String(localized: "後處理 \(index + 1)/\(segments.count)")))
-                try? await jobs.updateProgress(id: jobId, progress: fraction)
-                lastEmit = ContinuousClock.now
+            // 分類一律用 Task.isCancelled，**禁止**用 `catch is CancellationError`：
+            // ChunkTranscriptionPipeline 會把 URLError.cancelled 也翻成 CancellationError，
+            // 用型別分類會把「伺服器切斷連線」誤報成「使用者取消」。
+            // `Task {}` 不繼承外層 cancellation，所以這裡的 isCancelled 只可能來自
+            // 我們自己的 task.cancel()。
+            if Task.isCancelled {
+                await lifecycle.terminate(
+                    jobId: scheduled.value.jobId, .canceled)
+            } else {
+                await lifecycle.terminate(
+                    jobId: scheduled.value.jobId,
+                    .failed(message: JobLifecycle.describe(error)))
             }
         }
-        try await transcripts.updateProcessedTexts(
-            transcriptId: transcriptId, chain: chain, updates: updates)
+        // 成功路徑不分類：body 沒 throw 就代表 pipeline 已經自己呼叫過
+        // lifecycle.complete，即使此時 Task.isCancelled 為真（取消晚了一步）
+        // 也不得把 .done 覆寫成 .canceled。
     }
 
-    private func transition(
-        _ jobId: String, to state: JobRecord.State, progress: Double
-    ) async throws {
-        try await jobs.updateState(
-            id: jobId, state: state, stage: state.rawValue, progress: progress)
-        await bus.publish(.stateChanged(jobId: jobId, state: state, stage: state.rawValue))
+    private func resolveChain(_ chain: [String]?) async -> [String] {
+        guard let chain else {
+            let raw = try? await settings.get(
+                SettingsRepository.Key.postprocessDefaultChain)
+            return postProcess.parseChain(raw ?? nil)
+        }
+        return chain
+    }
+
+    private func retranscriptionJobId(
+        for item: WorkItem,
+        recordingId: String
+    ) -> String? {
+        guard case .retranscribe(let job) = item,
+            job.recordingId == recordingId
+        else {
+            return nil
+        }
+        return job.jobId
+    }
+
+    private func summaryJobId(
+        for item: WorkItem,
+        recordingId: String,
+        template: SummaryTemplate
+    ) -> String? {
+        guard case .summarize(let job) = item,
+            job.recordingId == recordingId,
+            job.template == template
+        else {
+            return nil
+        }
+        return job.jobId
     }
 }

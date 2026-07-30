@@ -7,11 +7,13 @@ public struct SettingsRepository: Sendable {
         public static let serverToken = "server.token"
         public static let identifyAutoThreshold = "identify.autoThreshold"
         public static let identifySuggestThreshold = "identify.suggestThreshold"
-        public static let identifyLiveAutoThreshold = "identify.liveAutoThreshold"
-        public static let engineIdleUnloadMinutes = "engine.idleUnloadMinutes"
         public static let postprocessDefaultChain = "postprocess.defaultChain"
         public static let summaryProvider = "summary.provider"
         public static let onboardingCompleted = "onboarding.completed"
+        public static let remoteTranscriptionEnabled = "compute.transcription.remote.enabled"
+        public static let remoteTranscriptionURL = "compute.transcription.remote.url"
+        public static let remoteTranscriptionToken = "compute.transcription.remote.token"
+        public static let remoteTranscriptionModelId = "compute.transcription.remote.modelId"
     }
 
     private let db: AppDatabase
@@ -32,6 +34,20 @@ public struct SettingsRepository: Sendable {
                 try SettingRecord(key: key, value: value).save(database)
             } else {
                 _ = try SettingRecord.deleteOne(database, key: key)
+            }
+        }
+    }
+
+    /// Atomically applies a related settings group so readers never observe a
+    /// half-written backend configuration.
+    public func set(_ values: [String: String?]) async throws {
+        try await db.writer.write { database in
+            for (key, value) in values {
+                if let value {
+                    try SettingRecord(key: key, value: value).save(database)
+                } else {
+                    _ = try SettingRecord.deleteOne(database, key: key)
+                }
             }
         }
     }

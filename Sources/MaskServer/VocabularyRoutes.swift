@@ -91,6 +91,11 @@ extension MaskHTTPServer {
 
         await add(server, "GET /v1/collections/:id/vocabulary") { [services] request in
             let id = try Self.param(request, "id")
+            // 場景不存在時回空陣列，呼叫端會把「打錯 id」讀成「這個場景沒有詞彙」，
+            // 然後對著不存在的場景 PUT 一整份詞彙表。先驗證父資源。
+            guard try await services.collections.fetch(id: id) != nil else {
+                throw APIError.notFound("collection \(id)")
+            }
             let all = try await services.vocabulary.list(collectionId: id)
             let split = VocabularyActiveSet.split(all)
             let activeIds = Set(split.active.map(\.id))
@@ -112,10 +117,8 @@ extension MaskHTTPServer {
                 var pinned: Bool?
             }
             let body = try await Self.decode(AddDTO.self, from: request)
-            let trimmed = body.term.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { throw APIError.badRequest("term 不可為空") }
-            let record = try await services.vocabulary.add(
-                collectionId: id, term: trimmed, pinned: body.pinned ?? false)
+            let record = try await services.addVocabularyTerm(
+                collectionId: id, term: body.term, pinned: body.pinned ?? false)
             return Self.json(
                 VocabularyTermDTO(
                     id: record.id, term: record.term, pinned: record.pinned,
@@ -149,17 +152,19 @@ extension MaskHTTPServer {
                 })
         }
 
+        // 兩個端點都走 facade：直接打 repository 的話，不存在的 termId 會靜默更新／
+        // 刪除 0 列然後回 204 說成功，呼叫端永遠不會知道自己打錯 id。
         await add(server, "PATCH /v1/vocabulary/:termId") { [services] request in
             let termId = try Self.param(request, "termId")
             struct PinDTO: Codable { var pinned: Bool }
             let body = try await Self.decode(PinDTO.self, from: request)
-            try await services.vocabulary.setPinned(id: termId, pinned: body.pinned)
+            try await services.setVocabularyTermPinned(id: termId, pinned: body.pinned)
             return HTTPResponse(statusCode: .noContent)
         }
 
         await add(server, "DELETE /v1/vocabulary/:termId") { [services] request in
             let termId = try Self.param(request, "termId")
-            try await services.vocabulary.delete(id: termId)
+            try await services.deleteVocabularyTerm(id: termId)
             return HTTPResponse(statusCode: .noContent)
         }
 
@@ -242,8 +247,7 @@ extension MaskHTTPServer {
                                 start: segment.startTime, end: segment.endTime,
                                 speaker: segment.clusterId.flatMap { speakerNames[$0] }
                                     ?? segment.localSpeakerLabel,
-                                text: segment.textEdited ?? segment.textProcessed
-                                    ?? segment.textRaw)
+                                text: segment.displayText)
                         }
                     }
                 }
@@ -293,13 +297,11 @@ extension MaskHTTPServer {
                 var aliases: [String]?
             }
             let body = try await Self.decode(SelfDTO.self, from: request)
-            let name = body.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { throw APIError.badRequest("name 不可為空") }
             let aliases = (body.aliases ?? [])
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
-
-            let (me, created) = try await services.persons.upsertSelf(name: name, aliases: aliases)
+            let (me, created) = try await services.upsertSelfPerson(
+                name: body.name, aliases: aliases)
             return Self.json(
                 SelfPersonDTO(id: me.id, name: me.name, aliases: me.aliases),
                 status: created ? .created : .ok)

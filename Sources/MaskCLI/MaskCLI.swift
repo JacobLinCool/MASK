@@ -2,6 +2,7 @@ import Foundation
 import MaskCore
 import MaskData
 import MaskEngine
+import MaskRemote
 import MaskServer
 
 @main
@@ -53,6 +54,9 @@ struct MaskCLI {
         var maxTokens: Int?
         var chunkDuration: Double?
         var chainRaw: String?
+        var remoteURL: String?
+        var remoteToken: String?
+        var remoteModelId: String?
         var jsonOutput = false
         var verbose = false
 
@@ -73,6 +77,9 @@ struct MaskCLI {
             case "--max-tokens": maxTokens = Int(try next())
             case "--chunk-duration": chunkDuration = Double(try next())
             case "--chain": chainRaw = try next()
+            case "--remote-url": remoteURL = try next()
+            case "--remote-token": remoteToken = try next()
+            case "--remote-model": remoteModelId = try next()
             case "--json": jsonOutput = true
             case "--verbose", "-v": verbose = true
             default:
@@ -90,10 +97,17 @@ struct MaskCLI {
         }
 
         let fileURL = URL(fileURLWithPath: (fileArgument as NSString).expandingTildeInPath)
-        let services = try makeServices(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo)
+        let services = try makeServices(
+            dbPath: dbPath,
+            dataDir: dataDir,
+            modelRepo: modelRepo,
+            remote: RemoteCLIOptions(
+                url: remoteURL,
+                token: remoteToken,
+                modelId: remoteModelId))
 
         let options = TranscriptionOptions(maxTokens: maxTokens, chunkDuration: chunkDuration)
-        let chain = chainRaw.map { PostProcessRegistry.parseChain($0) }
+        let chain = chainRaw.map { services.postProcess.parseChain($0) }
         let stream = await services.events.subscribe()
         let (jobId, recordingId) = try await services.orchestrator.enqueueTranscription(
             fileURL: fileURL, options: options, chain: chain)
@@ -103,8 +117,25 @@ struct MaskCLI {
         var failedMessage: String?
         var transcriptId: String?
         eventLoop: for await event in stream {
-            guard event.jobId == jobId else { continue }
+            guard event.concerns(jobId: jobId) else { continue }
             switch event {
+            case .resync:
+                // 事件 buffer 溢位：回查 DB 對齊，終態就直接收工。
+                guard let job = try await services.job(id: jobId),
+                    job.state.isTerminal
+                else { continue }
+                switch job.state {
+                case .done:
+                    transcriptId = try await services.recordings
+                        .fetch(id: recordingId)?.activeTranscriptId
+                    eprintInline("\r")
+                    eprint("✅ 完成")
+                case .canceled:
+                    failedMessage = String(localized: "任務已取消")
+                default:
+                    failedMessage = job.error ?? String(localized: "任務失敗")
+                }
+                break eventLoop
             case .stateChanged(_, let state, _):
                 eprint("▶ \(stateLabel(state))")
             case .progress(_, let fraction, let detail):
@@ -113,6 +144,10 @@ struct MaskCLI {
                 eprintInline("\r⏳ \(percent)\(suffix)          ")
             case .summaryToken:
                 continue
+            case .partialSegmentsReset(_, let chunkIndex):
+                if verbose {
+                    eprint("\n  ↻ 區塊 \(chunkIndex + 1) 重試，捨棄前次預覽")
+                }
             case .partialSegments(_, let segments):
                 if verbose {
                     for segment in segments {
@@ -209,7 +244,11 @@ struct MaskCLI {
         var dbPath: String?
         var dataDir: String?
         var modelRepo = MossTranscriber.defaultRepo
-        var summaryModelRepo = MLXLMSummaryEngine.defaultRepo
+        var summaryModelRepo =
+            "\(MLXLMSummaryEngine.defaultRepo)@\(MLXLMSummaryEngine.defaultRevision)"
+        var remoteURL: String?
+        var remoteToken: String?
+        var remoteModelId: String?
 
         var index = 0
         while index < arguments.count {
@@ -226,6 +265,9 @@ struct MaskCLI {
             case "--data-dir": dataDir = try next()
             case "--model": modelRepo = try next()
             case "--summary-model": summaryModelRepo = try next()
+            case "--remote-url": remoteURL = try next()
+            case "--remote-token": remoteToken = try next()
+            case "--remote-model": remoteModelId = try next()
             default: throw CLIError.unknownOption(argument)
             }
             index += 1
@@ -233,11 +275,19 @@ struct MaskCLI {
 
         let context = try makeContext(
             dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo,
-            summaryModelRepo: summaryModelRepo)
+            summaryModelRepo: summaryModelRepo,
+            remote: RemoteCLIOptions(
+                url: remoteURL,
+                token: remoteToken,
+                modelId: remoteModelId))
+        let liveRuntime = LocalLiveRuntime(
+            transcriber: context.transcriber,
+            speakerEngine: context.speakerEngine,
+            vadBackend: context.vadBackend,
+            smartTurnBackend: context.smartTurnBackend)
         let live = LiveSessionManager(
             services: context.services,
-            transcriber: context.transcriber,
-            speakerEngine: context.speakerEngine)
+            runtime: liveRuntime)
         await context.services.orchestrator.recoverInterruptedJobs()
         try? await context.services.identity.ensurePersonColors()
         _ = try? await context.services.collections.ensureDefaultScene()
@@ -266,11 +316,21 @@ struct MaskCLI {
         var services: MaskServices
         var transcriber: MossTranscriber
         var speakerEngine: HybridSpeakerAttributionEngine
+        var vadBackend: LocalVADBackend
+        var smartTurnBackend: LocalSmartTurnBackend
+    }
+
+    struct RemoteCLIOptions {
+        var url: String? = nil
+        var token: String? = nil
+        var modelId: String? = nil
     }
 
     static func makeContext(
         dbPath: String?, dataDir: String?, modelRepo: String,
-        summaryModelRepo: String = MLXLMSummaryEngine.defaultRepo
+        summaryModelRepo: String =
+            "\(MLXLMSummaryEngine.defaultRepo)@\(MLXLMSummaryEngine.defaultRevision)",
+        remote: RemoteCLIOptions = RemoteCLIOptions()
     ) throws -> CLIContext {
         let databaseURL =
             dbPath.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
@@ -279,26 +339,106 @@ struct MaskCLI {
             dataDir.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             ?? AppDatabase.defaultDataDirectory()
         let database = try AppDatabase(path: databaseURL)
-        let transcriber = MossTranscriber(modelRepo: modelRepo)
+        let resolvedModelId =
+            modelRepo == MossTranscriber.defaultRepo
+            ? "\(modelRepo)@\(MossTranscriber.defaultRevision)"
+            : modelRepo
+        try ModelIdentifier.requireCurrent(resolvedModelId)
+        guard let separator = resolvedModelId.lastIndex(of: "@") else {
+            throw MaskError.invalidInput("模型必須使用 repository@immutable-revision")
+        }
+        let repository = String(resolvedModelId[..<separator])
+        let revision = String(resolvedModelId[resolvedModelId.index(after: separator)...])
+        let transcriber = MossTranscriber(
+            modelRepo: repository,
+            modelRevision: revision)
+        let localTranscriptionBackend = LocalMossTranscriptionBackend(
+            transcriber: transcriber,
+            dataDirectory: dataDirectory)
+        let transcriptionBackend: any TranscriptionBackend
+        if let remoteURL = remote.url {
+            guard let baseURL = URL(string: remoteURL) else {
+                throw MaskError.invalidInput("遠端運算 URL 無效：\(remoteURL)")
+            }
+            let configuration = try RemoteBackendConfiguration(
+                baseURL: baseURL,
+                bearerToken: remote.token,
+                expectedModelId: remote.modelId ?? resolvedModelId
+            ).validated()
+            let remoteBackend = RemoteTranscriptionBackend(
+                configuration: configuration,
+                transport: URLSessionChunkTransport(
+                    configuration: configuration,
+                    audioStore: ManagedAudioStore(dataDirectory: dataDirectory)))
+            transcriptionBackend = PreferredTranscriptionBackend(
+                preferred: remoteBackend,
+                fallback: localTranscriptionBackend)
+        } else {
+            guard remote.token == nil, remote.modelId == nil else {
+                throw MaskError.invalidInput(
+                    "--remote-token/--remote-model 必須搭配 --remote-url")
+            }
+            transcriptionBackend = PreferredTranscriptionBackend(
+                fallback: localTranscriptionBackend)
+        }
         let speakerEngine = HybridSpeakerAttributionEngine()
-        let summaryEngine = MLXLMSummaryEngine(modelRepo: summaryModelRepo)
-        PostProcessRegistry.registerTextEngine(summaryEngine)
+        let resolvedSummaryModelId =
+            summaryModelRepo == MLXLMSummaryEngine.defaultRepo
+            ? "\(summaryModelRepo)@\(MLXLMSummaryEngine.defaultRevision)"
+            : summaryModelRepo
+        try ModelIdentifier.requireCurrent(resolvedSummaryModelId)
+        guard let summarySeparator = resolvedSummaryModelId.lastIndex(of: "@") else {
+            throw MaskError.invalidInput(
+                "摘要模型必須使用 repository@immutable-revision")
+        }
+        let summaryRepository =
+            String(resolvedSummaryModelId[..<summarySeparator])
+        let summaryRevision =
+            String(resolvedSummaryModelId[
+                resolvedSummaryModelId.index(after: summarySeparator)...])
+        let summaryEngine = try MLXLMSummaryEngine(
+            modelRepo: summaryRepository,
+            modelRevision: summaryRevision)
+        let vadBackend = LocalVADBackend()
+        let smartTurnBackend = LocalSmartTurnBackend()
         let services = MaskServices(
             database: database,
-            engine: transcriber,
+            transcriptionBackend: transcriptionBackend,
             speakerEngine: speakerEngine,
             summaryEngine: summaryEngine,
+            computeBackends: [
+                ComputeBackendRegistration(
+                    id: "moss", backend: localTranscriptionBackend),
+                ComputeBackendRegistration(
+                    id: "fluid", backend: speakerEngine),
+                ComputeBackendRegistration(
+                    id: "silero", backend: vadBackend),
+                ComputeBackendRegistration(
+                    id: "smartturn", backend: smartTurnBackend),
+                ComputeBackendRegistration(
+                    id: "bonsai", backend: summaryEngine),
+            ],
             dataDirectory: dataDirectory)
         return CLIContext(
             services: services,
             transcriber: transcriber,
-            speakerEngine: speakerEngine)
+            speakerEngine: speakerEngine,
+            vadBackend: vadBackend,
+            smartTurnBackend: smartTurnBackend)
     }
 
     static func makeServices(
-        dbPath: String?, dataDir: String?, modelRepo: String
+        dbPath: String?,
+        dataDir: String?,
+        modelRepo: String,
+        remote: RemoteCLIOptions = RemoteCLIOptions()
     ) throws -> MaskServices {
-        try makeContext(dbPath: dbPath, dataDir: dataDir, modelRepo: modelRepo).services
+        try makeContext(
+            dbPath: dbPath,
+            dataDir: dataDir,
+            modelRepo: modelRepo,
+            remote: remote
+        ).services
     }
 
     static func stateLabel(_ state: JobRecord.State) -> String {
@@ -330,10 +470,17 @@ struct MaskCLI {
               --verbose, -v        即時印出轉錄出的片段
               --db <路徑>          SQLite 位置（預設 ~/Library/Application Support/MASK/mask.sqlite）
               --data-dir <路徑>    音訊副本／peaks 存放目錄
-              --model <repo>       HuggingFace 模型（預設 \(MossTranscriber.defaultRepo)）
+              --model <repo@rev>   本機 HuggingFace 模型（revision 必須 immutable）
               --max-tokens <N>     覆寫 token 上限（預設按音長預算）
               --chunk-duration <秒> 覆寫切塊長度（預設 ≤45 分鐘單塊）
               --chain <ids|none>   後處理 chain（預設 opencc_s2twp,pangu；none 跳過）
+              --remote-url <URL>   優先使用遠端；preflight 失敗改本機，runtime 失敗丟棄遠端結果並整份本機重跑
+              --remote-token <T>   遠端 bearer token（須搭配 --remote-url）
+              --remote-model <id>  遠端 repository@immutable-revision（預設同本機模型）
+
+            serve 額外選項：
+              --summary-model <repo@rev> 本機摘要模型（revision 必須 immutable）
+              --remote-url/--remote-token/--remote-model 與 transcribe 相同
             """)
     }
 

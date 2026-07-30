@@ -1,0 +1,106 @@
+[
+  {
+    "accuracy": 0.9476335136884111,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "latent_identity_hmm_final_acoustic"
+  },
+  {
+    "accuracy": 0.9475184699178516,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "local_contiguous_identity"
+  },
+  {
+    "accuracy": 0.9475184699178516,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "moss_contiguous_tracklet"
+  },
+  {
+    "accuracy": 0.9471158167208931,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "latent_identity_hmm_four_consensus_views"
+  },
+  {
+    "accuracy": 0.9471158167208931,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.946299724973486,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "latent_identity_hmm_all_channel_views"
+  },
+  {
+    "accuracy": 0.9267279035070375,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "fluid_contiguous_identity"
+  },
+  {
+    "accuracy": 0.7943556650069206,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "temporal_single_segment_bridge"
+  }
+]

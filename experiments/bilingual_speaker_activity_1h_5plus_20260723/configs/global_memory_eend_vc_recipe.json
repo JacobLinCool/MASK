@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "architectureId": "mask_global_memory_eend_vc_v1",
+  "architectureFamily": "local-powerset-eend-vc-all-k-global-memory-full-k-resegmentation",
+  "sampleRateHz": 16000,
+  "frameRateHz": 50,
+  "maximumRecordingSpeakers": 10,
+  "maximumSimultaneousSpeakers": 2,
+  "dependencies": {
+    "python": "3.12",
+    "pytorch": "2.8.0",
+    "transformers": "4.53.2",
+    "huggingfaceHub": "0.33.4",
+    "safetensors": "0.5.3",
+    "numpy": "2.2.6",
+    "scipy": "1.16.0",
+    "diarizenTopologyReference": {
+      "repository": "https://github.com/BUTSpeechFIT/DiariZen.git",
+      "revision": "a60b18151dbbe246e4199d8ef5cd2ece3872ea94",
+      "codeLicense": "MIT",
+      "pretrainedWeightsPermitted": false
+    },
+    "wavlm": {
+      "modelId": "microsoft/wavlm-base-plus",
+      "revision": "4c66d4806a428f2e922ccfa1a962776e232d487b",
+      "expectedHiddenSize": 768,
+      "expectedHiddenLayerCount": 12,
+      "pretrainingLanguageWarning": "English-heavy; Mandarin far-field fine-tuning is mandatory"
+    }
+  },
+  "localModel": {
+    "windowSeconds": 16.0,
+    "inferenceHopSeconds": 8.0,
+    "maximumLocalSpeakers": 10,
+    "modelDimension": 256,
+    "conformerLayers": 6,
+    "attentionHeads": 8,
+    "feedForwardDimension": 1024,
+    "convolutionKernelSize": 31,
+    "dropout": 0.1,
+    "categoricalPowerset": true,
+    "speakerCountDecision": "categorical-argmax",
+    "jointCountActivityEvidence": true,
+    "losses": {
+      "powersetCrossEntropy": 1.0,
+      "boundaryTransitionMultiplier": 2.0,
+      "localCountCrossEntropy": 0.25,
+      "speakerContrastive": 0.2
+    }
+  },
+  "globalMemory": {
+    "maximumSpeakers": 10,
+    "exemplarsPerSpeaker": 4,
+    "slotIterations": 5,
+    "sinkhornIterations": 8,
+    "speakerCountDecision": "all-k-model-evidence-categorical-argmax",
+    "associationDecision": "selected-complete-k-hypothesis-with-exact-same-window-speaker-or-null-assignment-at-inference",
+    "localObservationRejection": "learned-categorical-null-state-with-unlimited-window-capacity",
+    "jointCountAssociation": true,
+    "losses": {
+      "globalCountCrossEntropy": 0.5,
+      "observationRejectionCrossEntropy": 0.5,
+      "hungarianIdentity": 1.0,
+      "crossWindowConsistency": 0.5,
+      "sameWindowCannotLink": 0.25,
+      "exemplarCompactness": 0.1
+    }
+  },
+  "resegmentation": {
+    "windowSeconds": 64.0,
+    "hopSeconds": 48.0,
+    "speakerAxisLayers": 4,
+    "attentionHeads": 8,
+    "fixedPassCount": 2,
+    "profileUpdate": "posterior-weighted-all-frames",
+    "chunkFusion": "triangular-posterior-average",
+    "recordingState": "non-decaying-gru",
+    "categoricalPowerset": true
+  },
+  "training": {
+    "seed": 20260723,
+    "deterministic": true,
+    "localBatchSize": 6,
+    "globalBatchSize": 1,
+    "localMaximumEpochs": 40,
+    "globalMaximumEpochsPerCurriculumStage": 20,
+    "lengthCurriculumSeconds": [64, 256, 1024, 1600],
+    "recurrentForwardCoverage": "every-64-second-window-at-48-second-hop",
+    "truncatedBackpropagationWindows": 4,
+    "profileCorruptions": [
+      "cross-speaker-contamination",
+      "merge",
+      "split",
+      "short-speech",
+      "same-voice-hard-negative",
+      "missing"
+    ],
+    "checkpointCandidates": "every-global-epoch",
+    "checkpointSelection": "maximum-minimum-development-attribution-accuracy",
+    "checkpointSelectionTieBreakers": [
+      "minimum-development-loss",
+      "earliest-global-epoch"
+    ]
+  },
+  "inference": {
+    "oracleVAD": false,
+    "oracleSpeakerCount": false,
+    "referenceRTTM": false,
+    "transcriptSpeakerLabels": false,
+    "perRecordingOrLanguageParameterSearch": false,
+    "retry": false,
+    "decode": "categorical-argmax"
+  }
+}

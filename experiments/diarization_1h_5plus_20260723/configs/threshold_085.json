@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "implementation": "FluidSpeakerEngine",
+  "clusteringThreshold": 0.85,
+  "segmentationStepRatio": 0.1,
+  "minSegmentDuration": 0.0,
+  "exclusiveSegments": true,
+  "oracleSpeakerCount": null
+}

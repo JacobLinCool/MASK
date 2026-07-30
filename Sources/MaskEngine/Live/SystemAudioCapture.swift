@@ -32,7 +32,7 @@ final class SystemAudioCapture: @unchecked Sendable {
         guard status == noErr else {
             throw MaskError.liveSession(
                 String.localizedStringWithFormat(
-                    String(localized: "無法建立系統音訊擷取（%d）。請到「系統設定 → 隱私權與安全性 → 螢幕與系統音訊錄製」允許 MASK 錄製系統音訊。"),
+                    String(localized: "無法建立系統音訊擷取（%d）。請到「系統設定 → 隱私權與安全性 → 系統音訊錄製」允許 MASK 錄製系統音訊。"),
                     status)
             )
         }

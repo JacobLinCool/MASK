@@ -113,7 +113,7 @@ public struct SpeakerAttributionEvidence: Codable, Sendable, Equatable {
     }
 }
 
-public struct SpeakerAttributionResult: Sendable, Equatable {
+public struct SpeakerAttributionResult: Codable, Sendable, Equatable {
     public var assignments: [SpeakerAttribution]
     public var speakerCentroids: [String: [Float]]
     public var diagnostics: SpeakerAttributionDiagnostics

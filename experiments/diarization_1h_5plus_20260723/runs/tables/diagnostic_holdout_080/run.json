@@ -1,0 +1,11 @@
+{
+  "attemptId" : "1",
+  "audioDurationSeconds" : 3600,
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "inferenceWallSeconds" : 23.282320976257324,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/diagnostic_holdout_080_attempt1.json",
+  "realTimeFactor" : 154.62375953287398,
+  "runId" : "diagnostic_holdout_080",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

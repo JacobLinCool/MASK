@@ -1,4 +1,5 @@
 import Foundation
+import MaskData
 
 /// cluster centroid ↔ 已知人物 voiceprint centroid 的比對。
 public enum PersonMatcher {
@@ -25,10 +26,12 @@ public enum PersonMatcher {
     public struct Candidate: Sendable {
         public var personId: String
         public var centroid: [Float]
+        public var modelId: String
 
-        public init(personId: String, centroid: [Float]) {
+        public init(personId: String, centroid: [Float], modelId: String) {
             self.personId = personId
             self.centroid = centroid
+            self.modelId = modelId
         }
     }
 
@@ -40,11 +43,23 @@ public enum PersonMatcher {
 
     public static func match(
         centroid: [Float],
+        modelId: String,
         candidates: [Candidate],
         thresholds: Thresholds = Thresholds()
     ) -> Result {
-        guard !centroid.isEmpty, !candidates.isEmpty else { return .none }
-        let scored = candidates
+        guard !centroid.isEmpty,
+            modelId != ModelIdentifier.legacy,
+            ModelIdentifier.isValid(modelId)
+        else {
+            return .none
+        }
+        let comparable = candidates.filter {
+            $0.modelId == modelId
+                && $0.modelId != ModelIdentifier.legacy
+                && ModelIdentifier.isValid($0.modelId)
+        }
+        guard !comparable.isEmpty else { return .none }
+        let scored = comparable
             .map { (id: $0.personId, score: VectorMath.cosine(centroid, $0.centroid)) }
             .sorted { $0.score > $1.score }
         let top = scored[0]

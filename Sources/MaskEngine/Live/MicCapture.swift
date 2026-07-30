@@ -33,7 +33,7 @@ final class MicCapture: @unchecked Sendable {
             guard
                 let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity)
             else { return }
-            var fed = false
+            nonisolated(unsafe) var fed = false
             var error: NSError?
             converter.convert(to: output, error: &error) { _, status in
                 if fed {

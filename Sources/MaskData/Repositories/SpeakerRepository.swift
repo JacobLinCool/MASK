@@ -24,78 +24,78 @@ public struct SpeakerRepository: Sendable {
     }
 
     public func insert(_ cluster: SpeakerClusterRecord) async throws {
+        try validate(cluster)
         try await db.writer.write { try cluster.insert($0) }
-    }
-
-    /// 重新轉錄時的下游重置：刪除該錄音「全部」clusters——含人工指派。
-    /// 人工指派掛在舊逐字稿的 segments 上，上游重跑後已無意義；
-    /// 人物與 voiceprints 保留，新 cluster 會自動再比對回來。
-    public func deleteAllClusters(recordingId: String) async throws {
-        try await db.writer.write {
-            try $0.execute(
-                sql: "DELETE FROM speaker_clusters WHERE recordingId = ?",
-                arguments: [recordingId])
-        }
-    }
-
-    /// 重跑辨識前清掉沒有任何人工知識的 clusters。
-    /// 帶有任一種人工痕跡都保留：人物人工指派、至少一段人工搬入、或人工改過名。
-    /// 其餘 segments.clusterId 由 FK SET NULL 歸零。
-    public func deleteNonManualClusters(recordingId: String) async throws {
-        try await db.writer.write {
-            try $0.execute(
-                sql: """
-                    DELETE FROM speaker_clusters
-                    WHERE recordingId = ?
-                      AND (assignmentMethod IS NULL OR assignmentMethod != 'manual')
-                      AND displayLabelOverride IS NULL
-                      AND id NOT IN (
-                        SELECT clusterId FROM segments
-                        WHERE clusterAssignedBy = 'manual' AND clusterId IS NOT NULL
-                      )
-                    """,
-                arguments: [recordingId])
-        }
     }
 
     /// 高精度 diarization 以 segment 為單位指派 recording-level cluster。
     /// 人工搬過的 segment 永遠不會被自動結果覆寫。
-    public func assignSegmentsAuto(segmentIds: [String], clusterId: String) async throws {
+    ///
+    /// 產品路徑走 `PipelineWriteRepository.commitIdentification`（同一個 transaction）；
+    /// 這個方法是給不需要交易邊界的呼叫端與測試用的薄包裝，SQL 仍是共用的那一份。
+    public func assignSegmentsAuto(
+        segmentIds: [String],
+        clusterId: String,
+        transcriptId: String? = nil
+    ) async throws {
         guard !segmentIds.isEmpty else { return }
         try await db.writer.write { database in
             for segmentId in segmentIds {
-                try database.execute(
-                    sql: """
-                        UPDATE segments SET clusterId = ?
-                        WHERE id = ? AND clusterAssignedBy = 'auto'
-                        """,
-                    arguments: [clusterId, segmentId])
+                try SpeakerClusterCleanup.assignSegmentAuto(
+                    database,
+                    segmentId: segmentId,
+                    clusterId: clusterId,
+                    transcriptId: transcriptId)
             }
         }
     }
 
-    /// 單一 segment 人工搬 cluster。
+    /// 單一 segment 人工搬 cluster（clusterId 傳 nil＝解除指派）。
+    ///
+    /// cluster 必須與 segment 屬於同一段錄音——這條在 SQL 裡強制，不靠呼叫端自律。
+    /// 影響 0 列代表 segment 不存在或跨錄音指派，一律丟錯而不是靜默成功。
     public func assignSegment(segmentId: String, clusterId: String?) async throws {
-        try await db.writer.write {
-            try $0.execute(
-                sql: "UPDATE segments SET clusterId = ?, clusterAssignedBy = 'manual' WHERE id = ?",
-                arguments: [clusterId, segmentId])
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE segments
+                    SET clusterId = :clusterId, clusterAssignedBy = 'manual'
+                    WHERE id = :segmentId
+                      AND (
+                        :clusterId IS NULL
+                        OR EXISTS (
+                          SELECT 1 FROM speaker_clusters c
+                          JOIN transcripts t ON t.recordingId = c.recordingId
+                          WHERE c.id = :clusterId AND t.id = segments.transcriptId
+                        )
+                      )
+                    """,
+                arguments: ["clusterId": clusterId, "segmentId": segmentId])
+            guard database.changesCount > 0 else {
+                throw MaskDataError.segmentClusterMismatch(
+                    segmentId: segmentId, clusterId: clusterId)
+            }
         }
     }
 
     /// 重跑辨識時刷新既有（人工指派）cluster 的統計與代表標籤（personId 與指派方式不動）。
     public func updateClusterStats(
         clusterId: String, displayLabel: String, totalSeconds: Double,
-        centroid: Data, dims: Int
+        centroid: Data, dims: Int, centroidModelId: String
     ) async throws {
+        try ModelIdentifier.requireCurrent(centroidModelId)
         try await db.writer.write {
             try $0.execute(
                 sql: """
                     UPDATE speaker_clusters
-                    SET displayLabel = ?, totalSeconds = ?, centroid = ?, dims = ?
+                    SET displayLabel = ?, totalSeconds = ?, centroid = ?, dims = ?,
+                        centroidModelId = ?
                     WHERE id = ?
                     """,
-                arguments: [displayLabel, totalSeconds, centroid, dims, clusterId])
+                arguments: [
+                    displayLabel, totalSeconds, centroid, dims, centroidModelId,
+                    clusterId,
+                ])
         }
     }
 
@@ -118,6 +118,7 @@ public struct SpeakerRepository: Sendable {
             recordingId: recordingId,
             displayLabel: label,
             displayLabelOverride: label,
+            centroidModelId: nil,
             assignmentMethod: .manual)
         try await db.writer.write { try record.insert($0) }
         return record
@@ -175,18 +176,36 @@ public struct SpeakerRepository: Sendable {
         }
     }
 
+    /// 寫入 cluster → 人物的指派。
+    ///
+    /// `manualOverride` **刻意沒有預設值**：這個呼叫的來源是自動比對還是使用者親手做的，
+    /// 只有呼叫端知道，猜錯的兩種後果都很難查——猜成自動會讓「解除指派」靜默失效，
+    /// 猜成人工會讓重跑辨識蓋掉人工結果。所以每個呼叫端都必須自己講清楚。
+    ///
+    /// - `.preserve`（自動比對的結果）：帶 SQL guard，已是 `manual` 的 cluster 不被覆寫。
+    /// - `.overwrite`（使用者明示的動作，或已確認的破壞性重跑）：無 guard。
+    ///
+    /// 解除指派要傳 `personId: nil, method: .manual, manualOverride: .overwrite`——
+    /// 「人工確認過這不是任何人」是必須被記住的人工決定；寫成 `method: nil`
+    /// 會讓下次重跑辨識又把人自動指派回去，等於使用者的否決被忘記。
+    /// 這樣寫也會讓 `deleteClusters(policy: .preserve)` 保留這個 cluster，語義一致。
     public func updateAssignment(
         clusterId: String,
         personId: String?,
         method: SpeakerClusterRecord.AssignmentMethod?,
-        confidence: Double?
+        confidence: Double?,
+        manualOverride: ManualOverridePolicy
     ) async throws {
+        // 條件是編譯期常數，不含任何呼叫端資料。
+        let guardClause =
+            manualOverride == .preserve
+            ? "AND (assignmentMethod IS NULL OR assignmentMethod != 'manual')" : ""
         try await db.writer.write {
             try $0.execute(
                 sql: """
                     UPDATE speaker_clusters
                     SET personId = ?, assignmentMethod = ?, assignmentConfidence = ?
-                    WHERE id = ?
+                    WHERE id = ? \(guardClause)
                     """,
                 arguments: [personId, method?.rawValue, confidence, clusterId])
         }
@@ -199,6 +218,12 @@ public struct SpeakerRepository: Sendable {
         transcriptId: String,
         with records: [SegmentEmbeddingRecord]
     ) async throws {
+        for record in records {
+            try ModelIdentifier.requireCurrent(record.modelId)
+        }
+        guard Set(records.map(\.modelId)).count <= 1 else {
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
         try await db.writer.write { database in
             try database.execute(
                 sql: """
@@ -218,6 +243,7 @@ public struct SpeakerRepository: Sendable {
         public var embedding: Data
         public var dims: Int
         public var windowSeconds: Double
+        public var modelId: String
         public var chunkIndex: Int
         public var localSpeakerLabel: String?
         public var clusterId: String?
@@ -230,6 +256,7 @@ public struct SpeakerRepository: Sendable {
         public var embedding: Data
         public var dims: Int
         public var windowSeconds: Double
+        public var modelId: String
         public var personId: String
         public var recordingId: String
     }
@@ -241,7 +268,7 @@ public struct SpeakerRepository: Sendable {
             try PersonEmbeddingRow.fetchAll(
                 database,
                 sql: """
-                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds,
+                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds, e.modelId,
                            c.personId, c.recordingId
                     FROM speaker_clusters c
                     JOIN segments s ON s.clusterId = c.id
@@ -259,7 +286,7 @@ public struct SpeakerRepository: Sendable {
             try EmbeddingRow.fetchAll(
                 database,
                 sql: """
-                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds,
+                    SELECT e.segmentId, e.embedding, e.dims, e.windowSeconds, e.modelId,
                            s.chunkIndex, s.localSpeakerLabel, s.clusterId, s.startTime
                     FROM segment_embeddings e
                     JOIN segments s ON s.id = e.segmentId
@@ -267,6 +294,17 @@ public struct SpeakerRepository: Sendable {
                     ORDER BY e.windowSeconds DESC
                     """,
                 arguments: [clusterId])
+        }
+    }
+
+    private func validate(_ cluster: SpeakerClusterRecord) throws {
+        switch (cluster.centroid, cluster.dims, cluster.centroidModelId) {
+        case (nil, nil, nil):
+            return
+        case (.some, let dims?, let modelId?) where dims > 0:
+            try ModelIdentifier.requireCurrent(modelId)
+        default:
+            throw MaskDataError.inconsistentModelIdentifiers
         }
     }
 }

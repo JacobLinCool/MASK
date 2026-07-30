@@ -1,0 +1,27 @@
+{
+  "exclusions" : [
+
+  ],
+  "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
+  "generatedAt" : "2026-07-22T20:50:37Z",
+  "outputPaths" : [
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt3/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt3/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt3/speakers.json"
+  ],
+  "outputSHA256" : {
+    "metrics.json" : "32eae1eceef99c45b7c5f3819b850d95e842048a6bd7742e3b8c24e793a54f78",
+    "run.json" : "75e5aa6107331ab7b8742354fd91450364467f9245d66f1d331e5cc88a259abe",
+    "speakers.json" : "cc87d198198cd01730478c26be3bca9c40e7aad9fa4ccb0e0bcf4ff13dc3e2a1"
+  },
+  "panelId" : "primary_1h_5plus_v1",
+  "rowCounts" : {
+    "metrics" : 10,
+    "run" : 1,
+    "speakers" : 7
+  },
+  "schemaVersion" : 1,
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt3.json",
+  "sourceRawSHA256" : "471f0bc136c372413b31440c47d78f120ca4d4c9dcde0bc44cffcfb15205bbd1",
+  "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/primary.json --raw experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt3.json --output-directory experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/tables/development_20200706_v6_eres2netv2_attempt3"
+}

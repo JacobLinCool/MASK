@@ -14,6 +14,7 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
     public var displayLabelOverride: String?
     public var centroid: Data?
     public var dims: Int?
+    public var centroidModelId: String?
     public var totalSeconds: Double
     public var personId: String?
     public var assignmentMethod: AssignmentMethod?
@@ -37,6 +38,7 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
         displayLabelOverride: String? = nil,
         centroid: Data? = nil,
         dims: Int? = nil,
+        centroidModelId: String?,
         totalSeconds: Double = 0,
         personId: String? = nil,
         assignmentMethod: AssignmentMethod? = nil,
@@ -48,6 +50,7 @@ public struct SpeakerClusterRecord: Codable, Sendable, Equatable, Identifiable,
         self.displayLabelOverride = displayLabelOverride
         self.centroid = centroid
         self.dims = dims
+        self.centroidModelId = centroidModelId
         self.totalSeconds = totalSeconds
         self.personId = personId
         self.assignmentMethod = assignmentMethod
@@ -64,12 +67,17 @@ public struct SegmentEmbeddingRecord: Codable, Sendable, Equatable,
     public var embedding: Data
     public var dims: Int
     public var windowSeconds: Double
+    public var modelId: String
 
-    public init(segmentId: String, embedding: Data, dims: Int, windowSeconds: Double) {
+    public init(
+        segmentId: String, embedding: Data, dims: Int, windowSeconds: Double,
+        modelId: String
+    ) {
         self.segmentId = segmentId
         self.embedding = embedding
         self.dims = dims
         self.windowSeconds = windowSeconds
+        self.modelId = modelId
     }
 }
 
@@ -90,6 +98,7 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
     public var colorHex: String?
     public var centroid: Data?
     public var dims: Int?
+    public var centroidModelId: String?
     public var voiceprintCount: Int
     public var createdAt: Date
     public var archivedAt: Date?
@@ -103,6 +112,7 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
         colorHex: String? = nil,
         centroid: Data? = nil,
         dims: Int? = nil,
+        centroidModelId: String? = nil,
         voiceprintCount: Int = 0,
         createdAt: Date = Date(),
         archivedAt: Date? = nil
@@ -115,6 +125,7 @@ public struct PersonRecord: Codable, Sendable, Equatable, Identifiable,
         self.colorHex = colorHex
         self.centroid = centroid
         self.dims = dims
+        self.centroidModelId = centroidModelId
         self.voiceprintCount = voiceprintCount
         self.createdAt = createdAt
         self.archivedAt = archivedAt
@@ -130,6 +141,7 @@ public struct VoiceprintRecord: Codable, Sendable, Equatable, Identifiable,
     public var personId: String
     public var embedding: Data
     public var dims: Int
+    public var modelId: String
     public var sourceSegmentId: String?
     public var sourceRecordingId: String?
     public var quality: Double
@@ -140,6 +152,7 @@ public struct VoiceprintRecord: Codable, Sendable, Equatable, Identifiable,
         personId: String,
         embedding: Data,
         dims: Int,
+        modelId: String,
         sourceSegmentId: String? = nil,
         sourceRecordingId: String? = nil,
         quality: Double,
@@ -149,6 +162,7 @@ public struct VoiceprintRecord: Codable, Sendable, Equatable, Identifiable,
         self.personId = personId
         self.embedding = embedding
         self.dims = dims
+        self.modelId = modelId
         self.sourceSegmentId = sourceSegmentId
         self.sourceRecordingId = sourceRecordingId
         self.quality = quality

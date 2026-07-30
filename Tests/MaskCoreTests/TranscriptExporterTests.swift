@@ -72,23 +72,17 @@ struct TranscriptExporterTests {
         #expect((object?["segments"] as? [[String: Any]])?.count == 3)
     }
 
-    @Test("文字層選擇：raw / processed / edited")
+    @Test("文字層選擇：raw / current")
     func layers() {
         let segment = SegmentRecord(
             transcriptId: "t", idx: 0, startTime: 0, endTime: 1,
-            textRaw: "原文", textProcessed: "處理後", textEdited: "編修後")
+            textRaw: "原文", textCurrent: "目前版本", textCurrentIsEdited: true)
         #expect(ExportTextLayer.raw.text(from: segment) == "原文")
-        #expect(ExportTextLayer.processed.text(from: segment) == "處理後")
-        #expect(ExportTextLayer.edited.text(from: segment) == "編修後")
-
-        let noEdit = SegmentRecord(
-            transcriptId: "t", idx: 0, startTime: 0, endTime: 1,
-            textRaw: "原文", textProcessed: "處理後")
-        #expect(ExportTextLayer.edited.text(from: noEdit) == "處理後")
+        #expect(ExportTextLayer.current.text(from: segment) == "目前版本")
 
         let rawOnly = SegmentRecord(
             transcriptId: "t", idx: 0, startTime: 0, endTime: 1, textRaw: "原文")
-        #expect(ExportTextLayer.processed.text(from: rawOnly) == "原文")
+        #expect(ExportTextLayer.current.text(from: rawOnly) == "原文")
     }
 
     @Test("speakerNames 以 clusterId 對映人名；無 cluster 退回塊內標籤")

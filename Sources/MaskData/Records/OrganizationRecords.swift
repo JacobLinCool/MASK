@@ -35,7 +35,7 @@ public struct CollectionRecord: Codable, Sendable, Equatable, Identifiable,
 /// One term in a scene's hotword vocabulary. A scene may hold unlimited terms; only a
 /// bounded "active" subset is fed to the transcription model as hotwords (see
 /// `VocabularyRepository.activeTerms`). `pinned` terms are always active; the rest fill
-/// remaining slots newest-first. `useCount` is reserved for future frequency-based ordering.
+/// remaining slots newest-first.
 public struct CollectionVocabularyRecord: Codable, Sendable, Equatable, Identifiable,
     FetchableRecord, PersistableRecord
 {
@@ -46,22 +46,19 @@ public struct CollectionVocabularyRecord: Codable, Sendable, Equatable, Identifi
     public var term: String
     public var pinned: Bool
     public var addedAt: Date
-    public var useCount: Int
 
     public init(
         id: String = UUID().uuidString,
         collectionId: String,
         term: String,
         pinned: Bool = false,
-        addedAt: Date = Date(),
-        useCount: Int = 0
+        addedAt: Date = Date()
     ) {
         self.id = id
         self.collectionId = collectionId
         self.term = term
         self.pinned = pinned
         self.addedAt = addedAt
-        self.useCount = useCount
     }
 }
 

@@ -26,8 +26,22 @@ public struct CollectionRepository: Sendable {
         }
     }
 
+    /// 刪除一般場景。預設場景不可刪除——它是 `collectionId == nil` 的錄音的歸屬，
+    /// 且 `collection_vocabulary` 是 CASCADE，刪掉等於無聲清空整份 hotword 詞彙表。
+    ///
+    /// 守則放在這一層是刻意的：facade 已經擋過一次，但 HTTP 層曾經繞過 facade
+    /// 直接打 repository。讀＋刪在同一個 write transaction 內，無 TOCTOU。
+    /// 丟錯而不是靜默 no-op——靜默的話 HTTP 會回 204 說「刪掉了」，那是說謊。
     public func delete(id: String) async throws {
-        _ = try await db.writer.write { try CollectionRecord.deleteOne($0, key: id) }
+        try await db.writer.write { database in
+            guard let record = try CollectionRecord.fetchOne(database, key: id) else {
+                return  // 不存在＝no-op，維持既有語義（路由自己有 404 守則）
+            }
+            guard !record.isDefault, record.id != CollectionRecord.defaultId else {
+                throw MaskDataError.defaultCollectionImmutable
+            }
+            _ = try record.delete(database)
+        }
     }
 
     /// Idempotently seeds the always-present default scene. Called at startup (like
@@ -51,6 +65,30 @@ public struct CollectionRepository: Sendable {
                 $0,
                 sql: "SELECT personId FROM collection_members WHERE collectionId = ? ORDER BY addedAt",
                 arguments: [collectionId])
+        }
+    }
+
+    /// Idempotently adds one preselected member without replacing concurrent membership edits.
+    public func addMember(collectionId: String, personId: String) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    INSERT OR IGNORE INTO collection_members (collectionId, personId, addedAt)
+                    VALUES (?, ?, ?)
+                    """,
+                arguments: [collectionId, personId, Date()])
+        }
+    }
+
+    /// Idempotently removes one preselected member without replacing the rest of the set.
+    public func removeMember(collectionId: String, personId: String) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    DELETE FROM collection_members
+                    WHERE collectionId = ? AND personId = ?
+                    """,
+                arguments: [collectionId, personId])
         }
     }
 

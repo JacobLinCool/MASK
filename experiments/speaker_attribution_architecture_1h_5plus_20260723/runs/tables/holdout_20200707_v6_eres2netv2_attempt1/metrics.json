@@ -1,0 +1,56 @@
+[
+  {
+    "name" : "mask_speaker_attribution_accuracy_v1",
+    "passed" : false,
+    "threshold" : 0.95,
+    "unit" : "ratio",
+    "value" : 0.8563552526062549
+  },
+  {
+    "name" : "correct_attributed_seconds",
+    "unit" : "seconds",
+    "value" : 2392.04
+  },
+  {
+    "name" : "scored_reference_seconds",
+    "unit" : "seconds",
+    "value" : 2793.28
+  },
+  {
+    "name" : "der_v1",
+    "unit" : "ratio",
+    "value" : 0.17475512658952913
+  },
+  {
+    "name" : "speaker_confusion_seconds",
+    "unit" : "seconds",
+    "value" : 375.2
+  },
+  {
+    "name" : "missed_speech_seconds",
+    "unit" : "seconds",
+    "value" : 27.6
+  },
+  {
+    "name" : "false_alarm_seconds",
+    "unit" : "seconds",
+    "value" : 85.34
+  },
+  {
+    "name" : "reference_speaker_count",
+    "passed" : true,
+    "threshold" : 5,
+    "unit" : "count",
+    "value" : 7
+  },
+  {
+    "name" : "detected_speaker_count",
+    "unit" : "count",
+    "value" : 7
+  },
+  {
+    "name" : "real_time_factor_speedup",
+    "unit" : "x",
+    "value" : 95.56748449993025
+  }
+]

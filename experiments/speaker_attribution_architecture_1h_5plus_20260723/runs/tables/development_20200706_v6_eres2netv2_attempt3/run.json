@@ -1,0 +1,24 @@
+{
+  "attemptId" : "3",
+  "audioDurationSeconds" : 3600,
+  "engineConfigPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/architecture_v6.json",
+  "engineConfigSHA256" : "59a2b42bb380423b95579e98fa6d937d5e585c5ff7e3604d82e6227dd829a289",
+  "engineConfiguration" : {
+    "accuracyDependentThreshold" : "false",
+    "algorithmVersion" : "moss_eres2netv2_recording_attribution_v6",
+    "decisionPolicy" : "discrete majority of ERes2NetV2, MOSS-local, Fluid",
+    "implementation" : "MossERes2NetV2SpeakerAttributionEngine",
+    "oracleSpeakerCount" : "none",
+    "prototypePolicy" : "duration-weighted longest half per aligned identity",
+    "referenceRTTMAtInference" : "false",
+    "selectedSpeakerCount" : "7",
+    "speakerRepresentation" : "iic/speech_eres2netv2_sv_zh-cn_16k-common@v1.0.1"
+  },
+  "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
+  "inferenceWallSeconds" : 37.04183208942413,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v6_eres2netv2_attempt3.json",
+  "realTimeFactor" : 97.1874174935273,
+  "runId" : "development_20200706_attribution_v6_eres2netv2",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

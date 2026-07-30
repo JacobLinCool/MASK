@@ -1,8 +1,8 @@
 # MASK
 
-**Private meeting memory for macOS — transcription, diarization, persistent speaker identity, and summaries, with audio that never leaves your Mac.**
+**Private meeting memory for macOS — local-first transcription, diarization, persistent speaker identity, and summaries, with optional remote file-transcription compute.**
 
-MASK is a native SwiftUI app for people who need searchable meeting memory without uploading recordings to a transcription service. It runs speech recognition, speaker diarization, voiceprint matching, and optional LLM summaries on Apple Silicon. A second summary mode can hand the already-transcribed text to Codex, so users can choose between a fully local workflow and a lighter-weight agent workflow that does not require the 8.5 GB summary model.
+MASK is a native SwiftUI app for people who need searchable meeting memory. By default it runs speech recognition, speaker diarization, voiceprint matching, and optional LLM summaries on Apple Silicon. File transcription can explicitly prefer a configured remote compute endpoint; MASK sends independent lossless FLAC chunks and falls back to local before fan-out if remote health or warm-up fails. If remote execution fails after fan-out, MASK cancels and drains the remote run, discards all remote partial output, and reruns the complete chunk plan locally. Live capture and identity data remain local.
 
 ## Why MASK
 
@@ -18,6 +18,7 @@ Most transcription products stop at “speaker 1” and “speaker 2,” and man
 ## What it does
 
 - **Transcription:** MOSS-Transcribe-Diarize on MLX produces text, timestamps, and a raw speaker-label layer.
+- **Optional remote acceleration:** long recordings fan out as independent FLAC chunks to a configured endpoint. Preflight failures select local immediately; runtime failures discard that remote attempt and rerun the whole plan locally.
 - **High-accuracy diarization:** FluidAudio's offline Community-1 + WeSpeaker + PLDA/VBx pipeline creates a recording-level speaker timeline, then fuses it with the MOSS timestamps.
 - **Persistent people:** WeSpeaker voiceprints identify a confirmed speaker across recordings.
 - **Live capture:** microphone, system audio, or a drift-compensated mix of both.
@@ -62,6 +63,7 @@ Sources/
 ├─ MaskData    GRDB schema, records, repositories
 ├─ MaskCore    Domain logic, pipelines, identity, summaries, Codex bridge
 ├─ MaskEngine  MLX/CoreML engines, MOSS, VAD, Smart Turn, live capture
+├─ MaskRemote  Remote health check, FLAC upload, and streamed engine events
 ├─ MaskServer  FlyingFox HTTP API, SSE, WebSocket, Codex callbacks
 └─ MaskCLI     Headless transcribe / serve / stats commands
 
@@ -103,8 +105,15 @@ make cli
 
 .build/release/mask transcribe meeting.mp3 --verbose
 .build/release/mask transcribe meeting.mp3 --json
+.build/release/mask transcribe meeting.mp3 \
+  --remote-url https://compute.example.com/ \
+  --remote-token "$MASK_REMOTE_TOKEN" \
+  --remote-model OpenMOSS-Team/MOSS-Transcribe-Diarize@<immutable-revision>
 .build/release/mask stats
 ```
+
+The app exposes the same choice in **Settings → General → File transcription compute**.
+Remote mode is opt-in and applies to file transcription only.
 
 ## Test
 

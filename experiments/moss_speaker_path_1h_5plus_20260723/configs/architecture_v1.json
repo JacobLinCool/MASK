@@ -1,0 +1,28 @@
+{
+  "anchorCountPerIdentityPerFold": 3,
+  "architectureId": "moss_full_context_speaker_path_v1",
+  "canonicalContextSeconds": 3600,
+  "canonicalHopSeconds": 1800,
+  "decode": "categorical-moss",
+  "heldOutAuditFolds": 2,
+  "identityBackend": "OpenMOSS-Team/MOSS-Transcribe-Diarize",
+  "maxMontageSourceSeconds": 900,
+  "montageSilenceSeconds": 0.5,
+  "observerContextsForOneHour": [
+    {
+      "end": 2700,
+      "start": 0
+    },
+    {
+      "end": 3600,
+      "start": 900
+    }
+  ],
+  "oracleSpeakerCount": null,
+  "referenceAvailableAtInference": false,
+  "schemaVersion": 1,
+  "temperature": 0,
+  "usesAccuracyDependentThreshold": false,
+  "usesEmbeddingClustering": false,
+  "usesFallbackDiarizer": false
+}

@@ -1,0 +1,11 @@
+{
+  "attemptId" : "1",
+  "audioDurationSeconds" : 3600,
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "inferenceWallSeconds" : 21.863446950912476,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/calibration_085_attempt1.json",
+  "realTimeFactor" : 164.65839115317328,
+  "runId" : "calibration_085",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

@@ -2,6 +2,7 @@ import AppKit
 import MaskCore
 import MaskData
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 右側摘要抽屜：選模板 → 按需生成 → 快取顯示；逐字稿改過會標「已過期」。
 struct SummaryDrawer: View {
@@ -18,6 +19,11 @@ struct SummaryDrawer: View {
     @State private var errorMessage: String?
     /// 最終彙整的串流文字（含 <think> 區塊）
     @State private var streamingText = ""
+    /// 生成中的 jobId——停止鈕要靠它定位任務
+    @State private var runningJobId: String?
+    /// 生成中任務所屬的模板——切到別的模板時照常顯示該模板的快取／空狀態
+    @State private var generatingTemplate: SummaryTemplate?
+    @State private var copiedSummaryId: String?
 
     private var current: SummaryRecord? { summaries[selectedTemplate.rawValue] }
     private var isStale: Bool {
@@ -39,12 +45,29 @@ struct SummaryDrawer: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            if isGenerating {
+            if isGenerating, selectedTemplate == generatingTemplate {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: progressValue)
-                    Text(progressText ?? String(localized: "生成中…"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(progressText ?? String(localized: "生成中…"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        if let runningJobId {
+                            if model.cancelingJobs.contains(runningJobId) {
+                                Text("停止中…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                // 停止不是破壞性動作：已經寫進去的內容不會被回復，
+                                // 只是不再繼續生成，所以不需要二次確認。
+                                Button("停止") {
+                                    Task { await model.cancelJob(id: runningJobId) }
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
                 }
                 .padding(.vertical, 8)
                 if !streamingText.isEmpty {
@@ -62,30 +85,55 @@ struct SummaryDrawer: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text(current.engine)
-                        .font(.caption2.bold())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
+                    Text(
+                        current.engine.hasPrefix("mlx:")
+                            ? String(localized: "本地模型") : current.engine
+                    )
+                    .font(.caption2.bold())
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                    .help(current.engine)
                     Spacer()
                     Button {
                         copyToClipboard(current.content)
+                        let copiedId = current.id
+                        copiedSummaryId = copiedId
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            if copiedSummaryId == copiedId { copiedSummaryId = nil }
+                        }
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        Image(
+                            systemName: copiedSummaryId == current.id
+                                ? "checkmark" : "doc.on.doc")
                     }
-                    .help("複製 Markdown")
+                    .frame(minWidth: 20, minHeight: 20)
+                    .help(
+                        copiedSummaryId == current.id
+                            ? "已複製 Markdown" : "複製 Markdown")
+                    .accessibilityLabel(
+                        copiedSummaryId == current.id
+                            ? "已複製 Markdown" : "複製 Markdown")
                     Button {
                         exportMarkdown(current)
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .frame(minWidth: 20, minHeight: 20)
                     .help("匯出 .md")
+                    .accessibilityLabel("匯出 Markdown")
                     Button {
                         Task { await generate() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .help("重新生成")
+                    .frame(minWidth: 20, minHeight: 20)
+                    // 生成中不能再排第二個任務——串流／進度的 @State 只有一份
+                    .disabled(isGenerating || !model.canGenerateSummary)
+                    .help(generationUnavailableReason ?? String(localized: "重新生成"))
+                    .accessibilityLabel("重新生成摘要")
                 }
                 .buttonStyle(.borderless)
 
@@ -112,10 +160,23 @@ struct SummaryDrawer: View {
                         Task { await generate() }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!model.canGenerateSummary)
-                    Text(generationHint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .disabled(isGenerating || !model.canGenerateSummary)
+                    .help(generationUnavailableReason ?? generationHint)
+                    if let reason = generationUnavailableReason {
+                        Text(reason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if model.summaryProvider == .codex {
+                            SettingsLink {
+                                Text("打開設定")
+                            }
+                            .controlSize(.small)
+                        }
+                    } else {
+                        Text(generationHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 Spacer()
@@ -140,9 +201,20 @@ struct SummaryDrawer: View {
         }
     }
 
+    /// 生成按鈕被停用的原因；nil 表示可以生成。
+    private var generationUnavailableReason: String? {
+        guard !model.canGenerateSummary else { return nil }
+        switch model.summaryProvider {
+        case .local:
+            return String(localized: "本地摘要引擎不可用，無法生成摘要")
+        case .codex:
+            return String(
+                localized: "本機 HTTP server 尚未啟動，無法使用 Codex 生成——請到設定檢查連接埠")
+        }
+    }
+
     private func reload() async {
-        let records = (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
-        summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
+        await reloadSummaries()
 
         // 抽屜重開／app 重啟後接上進行中的任務——避免看似沒在跑而重複按生成
         if !isGenerating,
@@ -150,11 +222,16 @@ struct SummaryDrawer: View {
         {
             if let template = SummaryTemplate(rawValue: active.payload ?? "") {
                 selectedTemplate = template
+                generatingTemplate = template
             }
             isGenerating = true
             progressValue = active.progress
             progressText = String(localized: "生成中…")
-            defer { isGenerating = false }
+            defer {
+                isGenerating = false
+                runningJobId = nil
+                generatingTemplate = nil
+            }
             await follow(jobId: active.id)
         }
     }
@@ -162,55 +239,100 @@ struct SummaryDrawer: View {
     private func generate() async {
         errorMessage = nil
         isGenerating = true
+        generatingTemplate = selectedTemplate
         progressValue = 0
         progressText = String(localized: "排隊中…")
         streamingText = ""
-        defer { isGenerating = false }
+        defer {
+            isGenerating = false
+            runningJobId = nil
+            generatingTemplate = nil
+        }
         do {
             let jobId = try await model.generateSummary(
                 recordingId: recording.id, template: selectedTemplate)
+            runningJobId = jobId
             await follow(jobId: jobId)
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            errorMessage = AppModel.describe(error)
         }
     }
 
     /// 跟隨任務事件到終態（訂閱後再確認一次終態，避免訂閱前就完成的競態）。
     private func follow(jobId: String) async {
+        runningJobId = jobId
         let stream = await model.services.events.subscribe()
-        if let job = try? await model.services.jobs.fetch(id: jobId) {
-            progressValue = job.progress
-            if let stage = job.stage { progressText = stage }
-            if job.state.isTerminal {
-                if job.state == .failed { errorMessage = job.error }
-                let records =
-                    (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
-                summaries = Dictionary(uniqueKeysWithValues: records.map { ($0.template, $0) })
-                return
-            }
-        }
+        if await settleIfTerminal(jobId: jobId) { return }
         for await event in stream {
-            guard event.jobId == jobId else { continue }
+            guard event.concerns(jobId: jobId) else { continue }
             switch event {
+            case .resync:
+                // buffer 溢位、漏過事件：回查 DB；終態就結束追蹤。
+                if await settleIfTerminal(jobId: jobId) { return }
             case .progress(_, let fraction, let detail):
                 progressValue = fraction
                 if let detail { progressText = detail }
             case .summaryToken(_, let text):
                 streamingText += text
+            case .stateChanged(_, let state, _):
+                // `.canceled` 只會走這條——沒有這個 case 的話按下停止之後
+                // 抽屜會一直等下去。
+                guard state.isTerminal else { continue }
+                if await settleIfTerminal(jobId: jobId) { return }
             case .completed:
-                let records =
-                    (try? await model.services.summaries.list(recordingId: recording.id)) ?? []
-                summaries = Dictionary(
-                    uniqueKeysWithValues: records.map { ($0.template, $0) })
+                await reloadSummaries()
                 streamingText = ""
                 return
             case .failed(_, let message):
                 errorMessage = message
                 streamingText = ""
                 return
-            default:
+            case .partialSegments, .partialSegmentsReset:
                 continue
             }
+        }
+    }
+
+    /// 回查 DB；已是終態就收尾並回傳 true。
+    /// 取消**不**設 errorMessage——取消不是錯誤。
+    private func settleIfTerminal(jobId: String) async -> Bool {
+        let job: JobRecord
+        do {
+            guard let loaded = try await model.services.job(id: jobId) else {
+                errorMessage = String(localized: "找不到摘要任務")
+                return true
+            }
+            job = loaded
+        } catch {
+            errorMessage = String(
+                localized: "讀取摘要任務失敗：\(error.localizedDescription)")
+            return true
+        }
+        progressValue = job.progress
+        if let stage = job.stage { progressText = stage }
+        guard job.state.isTerminal else { return false }
+        switch job.state {
+        case .failed:
+            errorMessage = job.error
+        case .canceled:
+            errorMessage = nil
+        default:
+            break
+        }
+        streamingText = ""
+        await reloadSummaries()
+        return true
+    }
+
+    private func reloadSummaries() async {
+        do {
+            let records = try await model.services.summaries(
+                recordingId: recording.id)
+            summaries = Dictionary(
+                uniqueKeysWithValues: records.map { ($0.template, $0) })
+        } catch {
+            errorMessage = String(
+                localized: "讀取摘要失敗：\(error.localizedDescription)")
         }
     }
 
@@ -223,9 +345,15 @@ struct SummaryDrawer: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue =
             "\(recording.title)-\(selectedTemplate.displayName).md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         panel.begin { response in
-            if response == .OK, let url = panel.url {
-                try? Data(record.content.utf8).write(to: url)
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try Data(record.content.utf8).write(to: url)
+            } catch {
+                Task { @MainActor in
+                    errorMessage = String(localized: "匯出失敗：\(error.localizedDescription)")
+                }
             }
         }
     }

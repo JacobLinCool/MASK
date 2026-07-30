@@ -15,6 +15,10 @@ public struct AppDatabase: Sendable {
         )
         var config = Configuration()
         config.foreignKeysEnabled = true
+        // App 與 CLI 會同時開同一個檔案。預設的 .immediateError 會讓另一端只要正在寫，
+        // 這一端就立刻收到 SQLITE_BUSY；改成短暫重試等對方 commit。
+        // （唯讀連線由 GRDB 的 DatabasePool 自己補上 .timeout(10)。）
+        config.busyMode = .timeout(5)
         let pool = try DatabasePool(path: path.path, configuration: config)
         self.writer = pool
         try Migrations.migrator.migrate(pool)

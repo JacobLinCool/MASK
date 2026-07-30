@@ -1,0 +1,86 @@
+{
+  "attemptId" : "14",
+  "evaluation" : {
+    "attributionAccuracy" : 0.7724035533633642,
+    "attributionMapping" : {
+      "speaker-001" : "001-M",
+      "speaker-002" : "002-M",
+      "speaker-003" : "003-M",
+      "speaker-004" : "004-M",
+      "speaker-008" : "006-F",
+      "speaker-009" : "005-F",
+      "speaker-010" : "007-M"
+    },
+    "confusionSeconds" : 592.17,
+    "correctAttributedSeconds" : 2148.51,
+    "der" : 0.26868086238446354,
+    "derMapping" : {
+      "speaker-001" : "001-M",
+      "speaker-002" : "002-M",
+      "speaker-003" : "003-M",
+      "speaker-004" : "004-M",
+      "speaker-008" : "006-F",
+      "speaker-009" : "005-F",
+      "speaker-010" : "007-M"
+    },
+    "detectedSpeakerCount" : 32,
+    "falseAlarmSeconds" : 50.29,
+    "missedSpeechSeconds" : 104.9,
+    "perSpeaker" : [
+      {
+        "attributionAccuracy" : 0.9688423379056863,
+        "correctSeconds" : 403.3,
+        "referenceSpeakerId" : "001-M",
+        "scoredSeconds" : 416.27
+      },
+      {
+        "attributionAccuracy" : 0.462585191710325,
+        "correctSeconds" : 199.55,
+        "referenceSpeakerId" : "002-M",
+        "scoredSeconds" : 431.38
+      },
+      {
+        "attributionAccuracy" : 0.7314276406873523,
+        "correctSeconds" : 449.06,
+        "referenceSpeakerId" : "003-M",
+        "scoredSeconds" : 613.95
+      },
+      {
+        "attributionAccuracy" : 0.9858099444365296,
+        "correctSeconds" : 345.97,
+        "referenceSpeakerId" : "004-M",
+        "scoredSeconds" : 350.95
+      },
+      {
+        "attributionAccuracy" : 0.8222663298448214,
+        "correctSeconds" : 318.99,
+        "referenceSpeakerId" : "005-F",
+        "scoredSeconds" : 387.94
+      },
+      {
+        "attributionAccuracy" : 0.9725491616267701,
+        "correctSeconds" : 268.55,
+        "referenceSpeakerId" : "006-F",
+        "scoredSeconds" : 276.13
+      },
+      {
+        "attributionAccuracy" : 0.534773912188084,
+        "correctSeconds" : 163.09,
+        "referenceSpeakerId" : "007-M",
+        "scoredSeconds" : 304.97
+      }
+    ],
+    "referenceSpeakerCount" : 7,
+    "scoredReferenceSeconds" : 2781.59
+  },
+  "experimentId" : "moss_speaker_path_1h_5plus_20260723",
+  "inferenceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/moss_speaker_path_1h_5plus_20260723/runs/raw/records/zh_development_20200706_bidirectional_path_probe_attempt14.json",
+  "inferenceRawSHA256" : "95e4c697597e18766b183ef58eb9ed9394ec49d49e0a8ef1a6ef043835703b19",
+  "pipelineStage" : "bidirectional-speaker-path-development-probe-v1",
+  "referenceAvailableAtInference" : false,
+  "referenceRTTMPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/artifacts/ground_truth/aishell4_final_holdout_1h_7spk.rttm",
+  "referenceRTTMSHA256" : "ae699270ea843ca24cac48a55bebd756d2811842648501eeb6946c7d6d35ea51",
+  "runId" : "zh_development_20200706_bidirectional_path_probe",
+  "schemaVersion" : 1,
+  "scoredAt" : "2026-07-23T13:56:52Z"
+}

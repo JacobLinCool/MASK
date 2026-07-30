@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 明確釘住 Xcode 主版本。runner image 換預設 Xcode 時推論行為（MLX metal shader、
+  # Swift 6 concurrency 檢查）會無聲改變，不要依賴 image 的預設值。
+  XCODE_MAJOR: "26"
+  # 快取鍵的版本號。快取內容格式壞掉時把這個數字 +1 即可整批失效，
+  # 不必去猜哪個 key 有毒。
+  CACHE_EPOCH: "1"
+
+jobs:
+  swift-tests:
+    name: Swift unit tests
+    runs-on: macos-26
+    # MLX（Cmlx 約 179 個 C++ TU ＋ 49 個 metal shader）與 FluidAudio 冷編一次就要
+    # 半小時起跳，60 分鐘會在快取未命中的第一跑直接 timeout。
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVELOPER_APP="$(
+            find /Applications -maxdepth 1 -name "Xcode_${XCODE_MAJOR}*.app" \
+              | sort -V \
+              | tail -n 1
+          )"
+          if [ -z "$DEVELOPER_APP" ]; then
+            echo "runner image 沒有 Xcode ${XCODE_MAJOR}；實際安裝的是：" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$DEVELOPER_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_APP/Contents/Developer" >>"$GITHUB_ENV"
+
+      # `.build` 同時裝著 dependency checkout 與 object file。checkout 的 mtime 由
+      # 快取還原、不會被 actions/checkout 動到，所以還原後 MLX / FluidAudio 不會重編；
+      # 只有第一方 source 會因為 mtime 較新而重跑。
+      - name: Restore SwiftPM build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: >-
+            swiftpm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: |
+            swiftpm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # 不再傳 `--jobs 2`：那是本機同時開 Xcode 時的記憶體讓步，在 runner 上只是
+      # 把冷編時間乘上好幾倍。benchmark 測試獨立成下面的 job。
+      - name: Run unit tests with locked dependencies
+        run: swift test --force-resolved-versions --skip MaskDiarizationBenchmarkTests
+
+  benchmark-tests:
+    name: Diarization benchmark tests
+    runs-on: macos-26
+    timeout-minutes: 90
+    # 刻意串在 swift-tests 之後：兩個 job 共用同一把快取鍵，讓 MLX 只在整條
+    # pipeline 裡冷編一次。並行反而會兩邊各編一次。
+    needs: swift-tests
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVELOPER_APP="$(
+            find /Applications -maxdepth 1 -name "Xcode_${XCODE_MAJOR}*.app" \
+              | sort -V \
+              | tail -n 1
+          )"
+          if [ -z "$DEVELOPER_APP" ]; then
+            echo "runner image 沒有 Xcode ${XCODE_MAJOR}；實際安裝的是：" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$DEVELOPER_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_APP/Contents/Developer" >>"$GITHUB_ENV"
+
+      # 只還原不寫入：這把快取由 swift-tests 負責產生，避免同鍵重複上傳。
+      - name: Restore SwiftPM build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: >-
+            swiftpm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: |
+            swiftpm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run diarization benchmark tests
+        run: swift test --force-resolved-versions --filter MaskDiarizationBenchmarkTests
+
+  app-build:
+    name: App build and automation checks
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVELOPER_APP="$(
+            find /Applications -maxdepth 1 -name "Xcode_${XCODE_MAJOR}*.app" \
+              | sort -V \
+              | tail -n 1
+          )"
+          if [ -z "$DEVELOPER_APP" ]; then
+            echo "runner image 沒有 Xcode ${XCODE_MAJOR}；實際安裝的是：" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$DEVELOPER_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_APP/Contents/Developer" >>"$GITHUB_ENV"
+
+      - name: Install validation tools
+        run: brew install actionlint shellcheck xcodegen
+
+      # 只快取 xcodebuild 解析出來的 package checkout（好幾 GB 的 clone），
+      # 不快取 build 產物：跨機器還原的 Xcode DerivedData 會製造難以重現的
+      # 建置失敗，而這個 job 是 release 的把關者。
+      - name: Restore Xcode SwiftPM checkouts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/MaskDerivedData/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: >-
+            xcode-spm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-${{ hashFiles('Package.resolved', 'Apps/Mask/project.yml') }}
+          restore-keys: |
+            xcode-spm-${{ env.CACHE_EPOCH }}-${{ runner.os }}-xcode${{ env.XCODE_MAJOR }}-
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xcodegen --version
+          actionlint -version
+          shellcheck --version
+
+      - name: Validate automation
+        run: make scripts
+
+      - name: Build and validate the arm64 app
+        env:
+          DERIVED_DATA_PATH: ${{ runner.temp }}/MaskDerivedData
+        run: make app

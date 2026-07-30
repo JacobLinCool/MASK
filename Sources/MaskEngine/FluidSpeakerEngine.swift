@@ -32,7 +32,12 @@ public struct FluidSpeakerConfiguration: Sendable, Equatable {
 /// - 完整錄音：pyannote Community-1 segmentation + WeSpeaker + PLDA/VBx。
 /// - 持久人物：同一個 WeSpeaker embedding space 的 256 維 voiceprint。
 public actor FluidSpeakerEngine: SpeakerEmbeddingEngine {
+    public static let embeddingModelRepository = ModelCatalog.fluidRepo
+    public static let embeddingModelRevision = ModelCatalog.fluidRevision
+    public static let defaultModelId = ModelCatalog.fluidModelId
+
     public nonisolated let dimensions = 256
+    public nonisolated let modelId = FluidSpeakerEngine.defaultModelId
 
     private var embeddingManager: DiarizerManager?
     private var offlineManager: OfflineManagerBox?
@@ -54,11 +59,31 @@ public actor FluidSpeakerEngine: SpeakerEmbeddingEngine {
         offlineManagerSpeakerCount = nil
     }
 
-    public func embedding(for samples: [Float]) async throws -> [Float] {
+    public func embeddings(for windows: [[Float]]) async throws -> [[Float]] {
+        guard !windows.isEmpty else { return [] }
         let manager = try await loadedEmbeddingManager()
-        // WeSpeaker 視窗上限 10 秒（160k samples）。
-        let clipped = samples.count > 160_000 ? Array(samples[0..<160_000]) : samples
-        return try manager.extractSpeakerEmbedding(from: clipped)
+        return try windows.enumerated().map { index, samples in
+            guard !samples.isEmpty else {
+                throw MaskError.invalidInput("第 \(index) 個聲紋視窗不可為空")
+            }
+            // WeSpeaker 視窗上限 10 秒（160k samples）。
+            let clipped =
+                samples.count > 160_000
+                ? Array(samples[0..<160_000])
+                : samples
+            let vector = try manager.extractSpeakerEmbedding(from: clipped)
+            guard vector.count == dimensions else {
+                throw MaskError.speakerAnalysisFailed(
+                    "第 \(index) 個聲紋維度錯誤：\(vector.count)")
+            }
+            // 非有限值必須當場失敗：NaN 一旦進到 person centroid，該人物的所有
+            // cosine 都會回 0——永遠比不中，而且完全沉默。
+            guard vector.allSatisfy(\.isFinite) else {
+                throw MaskError.speakerAnalysisFailed(
+                    "第 \(index) 個聲紋含非有限值")
+            }
+            return vector
+        }
     }
 
     public func diarize(
@@ -90,6 +115,13 @@ public actor FluidSpeakerEngine: SpeakerEmbeddingEngine {
                     ? String(localized: "離線 diarizer 未偵測到有效語音")
                     : String(localized: "離線 diarizer 缺少 speaker centroid"))
         }
+        // centroid 一旦帶 NaN 就會靜默污染整個 embedding space，必須在源頭擋掉。
+        for (speakerId, centroid) in centroids {
+            guard centroid.count == dimensions, centroid.allSatisfy(\.isFinite) else {
+                throw MaskError.speakerAnalysisFailed(
+                    "speaker \(speakerId) 的 centroid 無效：維度 \(centroid.count)")
+            }
+        }
         return SpeakerDiarizationResult(
             turns: turns,
             speakerCentroids: centroids)
@@ -97,7 +129,8 @@ public actor FluidSpeakerEngine: SpeakerEmbeddingEngine {
 
     private func loadedEmbeddingManager() async throws -> DiarizerManager {
         if let embeddingManager { return embeddingManager }
-        let models = try await DiarizerModels.downloadIfNeeded()
+        try await FluidSpeakerModelSnapshot.prepare()
+        let models = try FluidSpeakerModelSnapshot.loadEmbeddingModels()
         let created = DiarizerManager()
         created.initialize(models: models)
         embeddingManager = created
@@ -120,8 +153,10 @@ public actor FluidSpeakerEngine: SpeakerEmbeddingEngine {
         if let inferredSpeakerCount {
             config = config.withSpeakers(exactly: inferredSpeakerCount)
         }
+        try await FluidSpeakerModelSnapshot.prepare()
+        let models = try FluidSpeakerModelSnapshot.loadOfflineModels()
         let created = OfflineManagerBox(config: config)
-        try await created.prepareModels()
+        created.initialize(models: models)
         offlineManager = created
         offlineManagerSpeakerCount = inferredSpeakerCount
         return created
@@ -138,8 +173,8 @@ private final class OfflineManagerBox: @unchecked Sendable {
         manager = OfflineDiarizerManager(config: config)
     }
 
-    func prepareModels() async throws {
-        try await manager.prepareModels()
+    func initialize(models: OfflineDiarizerModels) {
+        manager.initialize(models: models)
     }
 
     func process(

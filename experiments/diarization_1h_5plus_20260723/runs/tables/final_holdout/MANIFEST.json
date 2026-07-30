@@ -1,0 +1,27 @@
+{
+  "exclusions" : [
+
+  ],
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "generatedAt" : "2026-07-22T19:12:29Z",
+  "outputPaths" : [
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/final_holdout/run.json",
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/final_holdout/metrics.json",
+    "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/tables/final_holdout/speakers.json"
+  ],
+  "outputSHA256" : {
+    "metrics.json" : "77dee504a81ac15723b9d519ce4482d775b09a8f14f0ff57f9cac7a10bf2ae12",
+    "run.json" : "94d7f1d913f8052cd23a18aab41f606f5456a4d8c06e8dc2cb3c442b929a1ed5",
+    "speakers.json" : "5fbc0861bd8aa79b298a0799fb5b132532bd54ed53b7c34657597c2dc642e1bd"
+  },
+  "panelId" : "primary_1h_5plus_v1",
+  "rowCounts" : {
+    "metrics" : 10,
+    "run" : 1,
+    "speakers" : 7
+  },
+  "schemaVersion" : 1,
+  "sourceRawPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/final_holdout_1h_7spk_attempt1.json",
+  "sourceRawSHA256" : "8ba9438aa54becd12dd2128b9008077b53a112341a21c817cbb3eb255318e07b",
+  "transformationCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark transform --config experiments/diarization_1h_5plus_20260723/configs/final_holdout.json --raw experiments/diarization_1h_5plus_20260723/runs/raw/records/final_holdout_1h_7spk_attempt1.json --output-directory experiments/diarization_1h_5plus_20260723/runs/tables/final_holdout"
+}

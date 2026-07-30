@@ -13,10 +13,11 @@ final class PlaybackModel {
     var isPlaying = false
     var duration: Double = 0
 
-    func load(url: URL) {
+    func load(url: URL) throws {
         stop()
-        player = try? AVAudioPlayer(contentsOf: url)
-        duration = player?.duration ?? 0
+        let player = try AVAudioPlayer(contentsOf: url)
+        self.player = player
+        duration = player.duration
         currentTime = 0
     }
 

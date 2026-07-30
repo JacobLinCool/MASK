@@ -1,0 +1,29 @@
+{
+  "analysisCommand" : ".build/arm64-apple-macosx/release/mask-diarization-benchmark report --config experiments/diarization_1h_5plus_20260723/configs/final_holdout.json --tables-directory experiments/diarization_1h_5plus_20260723/runs/tables/final_holdout --output-directory experiments/diarization_1h_5plus_20260723/runs/reports/final",
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "generatedAt" : "2026-07-22T19:12:29Z",
+  "inputSHA256" : {
+    "MANIFEST.json" : "9809a9a12553551df4cae065ede3201c61858862cb4ea66f9656aa1dd2fde9a4",
+    "metrics.json" : "77dee504a81ac15723b9d519ce4482d775b09a8f14f0ff57f9cac7a10bf2ae12",
+    "run.json" : "94d7f1d913f8052cd23a18aab41f606f5456a4d8c06e8dc2cb3c442b929a1ed5",
+    "speakers.json" : "5fbc0861bd8aa79b298a0799fb5b132532bd54ed53b7c34657597c2dc642e1bd"
+  },
+  "metricNames" : [
+    "mask_speaker_attribution_accuracy_v1",
+    "correct_attributed_seconds",
+    "scored_reference_seconds",
+    "der_v1",
+    "speaker_confusion_seconds",
+    "missed_speech_seconds",
+    "false_alarm_seconds",
+    "reference_speaker_count",
+    "detected_speaker_count",
+    "real_time_factor_speedup"
+  ],
+  "outputSHA256" : {
+    "REPORT.md" : "4ae927f0ff2ea5c4a960a35737ed68041367e393b6c89f9578675e87ba800042",
+    "claim_evidence.md" : "7dceeabef1ed5dc252e62698c01e0af2e6b2c999a16b17927690bd058ca53036"
+  },
+  "panelId" : "primary_1h_5plus_v1",
+  "schemaVersion" : 1
+}

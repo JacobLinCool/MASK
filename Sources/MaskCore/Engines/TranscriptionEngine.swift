@@ -1,6 +1,6 @@
 import Foundation
 
-public struct TranscriptionOptions: Sendable {
+public struct TranscriptionOptions: Codable, Sendable {
     /// nil＝按音長自動預算（約 500 tokens/分鐘＋餘裕）。
     public var maxTokens: Int?
     /// nil＝自動：≤45 分鐘單塊，否則 1800 秒切塊。
@@ -53,39 +53,33 @@ public struct EngineStats: Sendable, Codable, Equatable {
     }
 }
 
-public struct TranscriptionResult: Sendable {
+public struct TranscriptionResult: Codable, Sendable {
     public var segments: [MossSegment]
     public var fullText: String
     public var language: String?
     public var stats: EngineStats?
+    /// Immutable `repository@revision` identity reported by the backend that produced this result.
+    public var modelId: String
 
     public init(
         segments: [MossSegment],
         fullText: String,
         language: String? = nil,
-        stats: EngineStats? = nil
+        stats: EngineStats? = nil,
+        modelId: String
     ) {
         self.segments = segments
         self.fullText = fullText
         self.language = language
         self.stats = stats
+        self.modelId = modelId
     }
 }
 
-public enum EngineEvent: Sendable {
+public enum EngineEvent: Codable, Sendable {
     /// fraction ∈ 0...1（引擎自身的進度，orchestrator 再映射到整體 job 進度）
     case progress(fraction: Double, detail: String?)
     /// 增量解析出的新 segments（轉錄途中 UI 逐段長出文字用）
     case partial(segments: [MossSegment])
     case finished(TranscriptionResult)
-}
-
-/// 轉錄引擎抽象。MaskEngine 的 MossTranscriber 實作之；測試用 mock。
-public protocol TranscriptionEngine: Sendable {
-    /// - Parameter audioURL: 必須是 AudioPreparer 產出的 16kHz mono wav。
-    func transcribe(
-        audioURL: URL,
-        durationSeconds: Double,
-        options: TranscriptionOptions
-    ) -> AsyncThrowingStream<EngineEvent, Error>
 }

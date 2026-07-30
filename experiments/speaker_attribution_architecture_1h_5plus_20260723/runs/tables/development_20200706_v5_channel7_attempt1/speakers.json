@@ -1,0 +1,44 @@
+[
+  {
+    "attributionAccuracy" : 0.9720614024551373,
+    "correctSeconds" : 404.64,
+    "referenceSpeakerId" : "001-M",
+    "scoredSeconds" : 416.27
+  },
+  {
+    "attributionAccuracy" : 0.8458435717928509,
+    "correctSeconds" : 364.88,
+    "referenceSpeakerId" : "002-M",
+    "scoredSeconds" : 431.38
+  },
+  {
+    "attributionAccuracy" : 0.9458750712598746,
+    "correctSeconds" : 580.72,
+    "referenceSpeakerId" : "003-M",
+    "scoredSeconds" : 613.95
+  },
+  {
+    "attributionAccuracy" : 0.9830175238637984,
+    "correctSeconds" : 344.99,
+    "referenceSpeakerId" : "004-M",
+    "scoredSeconds" : 350.95
+  },
+  {
+    "attributionAccuracy" : 0.9669794298087333,
+    "correctSeconds" : 375.13,
+    "referenceSpeakerId" : "005-F",
+    "scoredSeconds" : 387.94
+  },
+  {
+    "attributionAccuracy" : 0.9889182631369282,
+    "correctSeconds" : 273.07,
+    "referenceSpeakerId" : "006-F",
+    "scoredSeconds" : 276.13
+  },
+  {
+    "attributionAccuracy" : 0.9330753844640456,
+    "correctSeconds" : 284.56,
+    "referenceSpeakerId" : "007-M",
+    "scoredSeconds" : 304.97
+  }
+]

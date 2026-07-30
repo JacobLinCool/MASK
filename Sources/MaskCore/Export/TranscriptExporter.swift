@@ -20,16 +20,13 @@ public enum ExportFormat: String, Sendable, CaseIterable, Codable {
 public enum ExportTextLayer: String, Sendable, CaseIterable, Codable {
     /// 模型原文
     case raw
-    /// 後處理結果（無則退回原文）
-    case processed
-    /// 顯示優先序：人工編修 > 後處理 > 原文
-    case edited
+    /// 目前選取的不可變文字版本
+    case current
 
     public func text(from segment: SegmentRecord) -> String {
         switch self {
         case .raw: return segment.textRaw
-        case .processed: return segment.textProcessed ?? segment.textRaw
-        case .edited: return segment.displayText
+        case .current: return segment.displayText
         }
     }
 }

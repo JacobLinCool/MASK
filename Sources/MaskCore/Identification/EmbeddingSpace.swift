@@ -52,11 +52,18 @@ public struct EmbeddingSpaceSeries: Sendable, Codable, Identifiable {
 }
 
 public struct EmbeddingSpaceResult: Sendable, Codable {
+    /// Every point in this projection belongs to this one embedding space.
+    public var modelId: String?
     public var series: [EmbeddingSpaceSeries]
     /// PC1–PC3 各自解釋的變異比例
     public var varianceExplained: [Double]
 
-    public init(series: [EmbeddingSpaceSeries], varianceExplained: [Double]) {
+    public init(
+        modelId: String? = nil,
+        series: [EmbeddingSpaceSeries],
+        varianceExplained: [Double]
+    ) {
+        self.modelId = modelId
         self.series = series
         self.varianceExplained = varianceExplained
     }
@@ -83,6 +90,32 @@ extension IdentityService {
 
         let windowRows = try await speakers.embeddingRows(personIds: pool.map(\.id))
         let windowsByPerson = Dictionary(grouping: windowRows, by: \.personId)
+        var printsByPerson: [String: [VoiceprintRecord]] = [:]
+        for person in pool {
+            printsByPerson[person.id] = try await persons.voiceprints(
+                personId: person.id)
+        }
+
+        let centroidModelIds = Set(
+            pool.compactMap(\.centroidModelId)
+                .filter { $0 != ModelIdentifier.legacy })
+        let voiceprintModelIds = Set(
+            printsByPerson.values.flatMap { $0 }.map(\.modelId)
+                .filter { $0 != ModelIdentifier.legacy })
+        let windowModelIds = Set(
+            windowRows.map(\.modelId)
+                .filter { $0 != ModelIdentifier.legacy })
+        let selectedModelIds =
+            !centroidModelIds.isEmpty ? centroidModelIds
+            : (!voiceprintModelIds.isEmpty ? voiceprintModelIds : windowModelIds)
+        guard selectedModelIds.count <= 1 else {
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
+        guard let modelId = selectedModelIds.first else {
+            return EmbeddingSpaceResult(
+                series: [], varianceExplained: [])
+        }
+        try ModelIdentifier.requireCurrent(modelId)
 
         // 收集向量與點描述（座標 PCA 後回填）
         var vectors: [[Float]] = []
@@ -93,11 +126,13 @@ extension IdentityService {
         var pendings: [Pending] = []
 
         for person in pool {
-            let prints = try await persons.voiceprints(personId: person.id)
+            let prints = (printsByPerson[person.id] ?? [])
+                .filter { $0.modelId == modelId }
             let voiceprintSegmentIds = Set(prints.compactMap(\.sourceSegmentId))
             var coveredVoiceprintSegments = Set<String>()
 
-            for row in windowsByPerson[person.id] ?? [] {
+            for row in windowsByPerson[person.id] ?? []
+            where row.modelId == modelId {
                 guard let vector = EmbeddingCodec.decode(row.embedding, dims: row.dims) else {
                     continue
                 }
@@ -136,7 +171,8 @@ extension IdentityService {
                             recordingId: print.sourceRecordingId)))
             }
 
-            if let data = person.centroid,
+            if person.centroidModelId == modelId,
+                let data = person.centroid,
                 let vector = EmbeddingCodec.decode(data, dims: person.dims ?? 256)
             {
                 vectors.append(vector)
@@ -152,6 +188,9 @@ extension IdentityService {
             }
         }
 
+        guard Set(vectors.map(\.count)).count <= 1 else {
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
         let projection = PCAProjector.project(vectors, components: 3)
         for (index, coords) in projection.coordinates.enumerated() {
             pendings[index].point.x = coords.count > 0 ? coords[0] : 0
@@ -171,6 +210,7 @@ extension IdentityService {
                 points: pendings.map(\.point))
         }
         return EmbeddingSpaceResult(
+            modelId: modelId,
             series: series, varianceExplained: projection.varianceExplained)
     }
 }

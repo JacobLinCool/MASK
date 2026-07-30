@@ -14,11 +14,16 @@ public struct TranscriptRepository: Sendable {
         _ transcript: TranscriptRecord,
         segments: [SegmentRecord]
     ) async throws {
+        try ModelIdentifier.requireCurrent(transcript.modelRevision)
         try await db.writer.write { database in
             try transcript.insert(database)
             for segment in segments {
                 try segment.insert(database)
             }
+            try ArtifactRepository.insertRootArtifact(
+                database: database,
+                transcript: transcript,
+                segments: segments)
             try database.execute(
                 sql: "UPDATE recordings SET activeTranscriptId = ?, updatedAt = ? WHERE id = ?",
                 arguments: [transcript.id, Date(), transcript.recordingId]
@@ -28,6 +33,27 @@ public struct TranscriptRepository: Sendable {
 
     public func fetchTranscript(id: String) async throws -> TranscriptRecord? {
         try await db.reader.read { try TranscriptRecord.fetchOne($0, key: id) }
+    }
+
+    /// Active artifact id and its materialized segment projection from one
+    /// SQLite read transaction. Consumers must use this for immutable work
+    /// snapshots instead of issuing two independently consistent reads.
+    public func activeSnapshot(
+        transcriptId: String
+    ) async throws -> (
+        transcript: TranscriptRecord,
+        segments: [SegmentRecord]
+    )? {
+        try await db.reader.read { database in
+            guard let transcript = try TranscriptRecord.fetchOne(
+                database, key: transcriptId)
+            else { return nil }
+            let segments = try SegmentRecord
+                .filter(Column("transcriptId") == transcriptId)
+                .order(Column("idx"))
+                .fetchAll(database)
+            return (transcript, segments)
+        }
     }
 
     /// 重新轉錄時的下游重置：刪除該錄音全部 transcripts（FK cascade 連帶 segments 與
@@ -69,15 +95,6 @@ public struct TranscriptRepository: Sendable {
         }
     }
 
-    public func updateSegmentText(id: String, textEdited: String?) async throws {
-        try await db.writer.write {
-            try $0.execute(
-                sql: "UPDATE segments SET textEdited = ? WHERE id = ?",
-                arguments: [textEdited, id]
-            )
-        }
-    }
-
     public func fetchSegment(id: String) async throws -> SegmentRecord? {
         try await db.reader.read { try SegmentRecord.fetchOne($0, key: id) }
     }
@@ -96,25 +113,4 @@ public struct TranscriptRepository: Sendable {
         }
     }
 
-    /// 寫入後處理結果：全部 segment 的 textProcessed ＋ transcript 的 chain 記錄，單一 transaction。
-    public func updateProcessedTexts(
-        transcriptId: String,
-        chain: [String],
-        updates: [(segmentId: String, processed: String?)]
-    ) async throws {
-        let chainJSON =
-            (try? JSONEncoder().encode(chain)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
-        try await db.writer.write { database in
-            for (segmentId, processed) in updates {
-                try database.execute(
-                    sql: "UPDATE segments SET textProcessed = ? WHERE id = ?",
-                    arguments: [processed, segmentId]
-                )
-            }
-            try database.execute(
-                sql: "UPDATE transcripts SET postprocessChain = ? WHERE id = ?",
-                arguments: [chainJSON, transcriptId]
-            )
-        }
-    }
 }

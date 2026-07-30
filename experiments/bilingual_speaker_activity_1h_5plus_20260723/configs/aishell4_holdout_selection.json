@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "dataset": "AISHELL/AISHELL-4 train_L",
+  "datasetRevision": "711b0da412cc91f52ad7be1d07fe4e639ae0a659",
+  "frozenBeforeAudioDownloadOrModelInference": true,
+  "selectionTimestamp": "2026-07-23T00:00:00+08:00",
+  "durationSeconds": 3600.0,
+  "channelIndex": 0,
+  "sampleRateHz": 16000,
+  "holdouts": [
+    {
+      "recordingId": "aishell4-20200708-r002-s01-s02-first-hour",
+      "speakerIds": ["001-M", "002-M", "003-M", "004-M", "005-F", "006-F", "007-F"],
+      "sources": [
+        {
+          "recordingId": "20200708_L_R002S01C01",
+          "annotatedEndSeconds": 1937.1671,
+          "audioSHA256": "470f0c683e474220c6dcc9b85f2345d73c84c0fbd0f38e9f58f47a9e524540d4",
+          "rttmSHA256": "7677fe07c7543d3c9d7cbc1e20daca1800295162c859bf00a8f81ed929fd4de3"
+        },
+        {
+          "recordingId": "20200708_L_R002S02C01",
+          "annotatedEndSeconds": 2035.9567,
+          "audioSHA256": "e954a8be43a3210b5d8b7fd01c03db63b3296a38b67cdec238977f7366d4056f",
+          "rttmSHA256": "e71a83cab7b644465e9c8ad8bc40090c63b303a41d82a788031222ccaca0cf02"
+        }
+      ]
+    },
+    {
+      "recordingId": "aishell4-20200708-r002-s03-s04-first-hour",
+      "speakerIds": ["001-M", "002-M", "003-M", "004-M", "005-F", "006-F", "007-F"],
+      "sources": [
+        {
+          "recordingId": "20200708_L_R002S03C01",
+          "annotatedEndSeconds": 1925.6177,
+          "audioSHA256": "145fe055fcd4f98215a7f34ae648dd9ccedc298f3fa33ca2867865462dbcb089",
+          "rttmSHA256": "5e90c65499dcc49e9e460cd8511c20d60dfa92d2a1819cfa762ea61ec15919c0"
+        },
+        {
+          "recordingId": "20200708_L_R002S04C01",
+          "annotatedEndSeconds": 1870.8912,
+          "audioSHA256": "771281791c2ba54b877c7cf9fbb369414a845a030f253972fb842e728a1a74af",
+          "rttmSHA256": "2d8494029a1892b74dac3378cb0c048f5c0aff5de868562f8d0cadd084f5d88d"
+        }
+      ]
+    },
+    {
+      "recordingId": "aishell4-20200709-r002-s01-s03-first-hour",
+      "speakerIds": ["001-M", "002-M", "003-M", "004-F", "006-F", "007-F"],
+      "sources": [
+        {
+          "recordingId": "20200709_L_R002S01C01",
+          "annotatedEndSeconds": 2123.2022,
+          "audioSHA256": "8cdd907d2e6975df15c7b7320bf7582d0660b4b2397e25bcc699d5228ac3561b",
+          "rttmSHA256": "8f67081c760bdca4880977f8e8ed81e2353fb519e5bb55e0f50e3d506d1dcb1f"
+        },
+        {
+          "recordingId": "20200709_L_R002S03C01",
+          "annotatedEndSeconds": 1839.3932,
+          "audioSHA256": "be822035bb89b5498210005a6f4c953346ffbe3e6f3613b0c10005e98e60ac9c",
+          "rttmSHA256": "d51cb47599b8e9ee3375ca1502efa62fa9e3b8802063cf8a645c9ac927b4f3d1"
+        }
+      ]
+    }
+  ]
+}

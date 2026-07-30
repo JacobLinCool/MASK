@@ -1,0 +1,44 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MASK}",
+            "name": "Debug mask",
+            "target": "mask",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug mask"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MASK}",
+            "name": "Release mask",
+            "target": "mask",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release mask"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MASK}",
+            "name": "Debug mask-diarization-benchmark",
+            "target": "mask-diarization-benchmark",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug mask-diarization-benchmark"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MASK}",
+            "name": "Release mask-diarization-benchmark",
+            "target": "mask-diarization-benchmark",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release mask-diarization-benchmark"
+        }
+    ]
+}

@@ -23,6 +23,7 @@ public struct CodexSummaryContext: Codable, Sendable, Equatable {
     public var template: String
     public var templateName: String
     public var instructions: String
+    public var sourceArtifactId: String
     public var transcript: [String]
 }
 
@@ -119,27 +120,38 @@ public actor CodexSummaryBridge {
         var recordingId: String
         var template: SummaryTemplate
         var transcriptId: String
+        var sourceArtifactId: String
+        var processingRunId: String
+        var processingStepId: String
         var transcriptFingerprint: String
         var context: CodexSummaryContext
     }
 
     private let recordings: RecordingRepository
     private let transcripts: TranscriptRepository
+    private let artifacts: ArtifactRepository
     private let jobs: JobRepository
     private let speakers: SpeakerRepository
     private let persons: PersonRepository
     private let summaries: SummaryRepository
     private let bus: JobEventBus
+    private let postProcess: PostProcessRegistry
     private var sessions: [String: Session] = [:]
 
-    public init(database: AppDatabase, bus: JobEventBus) {
+    public init(
+        database: AppDatabase,
+        bus: JobEventBus,
+        postProcess: PostProcessRegistry
+    ) {
         recordings = RecordingRepository(database)
         transcripts = TranscriptRepository(database)
+        artifacts = ArtifactRepository(database)
         jobs = JobRepository(database)
         speakers = SpeakerRepository(database)
         persons = PersonRepository(database)
         summaries = SummaryRepository(database)
         self.bus = bus
+        self.postProcess = postProcess
     }
 
     /// 建立工作與不可變 context。同錄音、同模板的進行中工作會重用，不會重複開任務。
@@ -153,11 +165,14 @@ public actor CodexSummaryBridge {
         }
 
         guard let recording = try await recordings.fetch(id: recordingId),
-            let transcriptId = recording.activeTranscriptId
+            let transcriptId = recording.activeTranscriptId,
+            let snapshot = try await transcripts.activeSnapshot(
+                transcriptId: transcriptId),
+            let sourceArtifactId = snapshot.transcript.activeArtifactId
         else {
             throw MaskError.jobNotFound("錄音 \(recordingId) 或其轉錄")
         }
-        let segments = try await transcripts.segments(transcriptId: transcriptId)
+        let segments = snapshot.segments
         guard !segments.isEmpty else { throw MaskError.engineReturnedNoResult }
 
         var speakerNames: [String: String] = [:]
@@ -188,18 +203,55 @@ public actor CodexSummaryBridge {
             template: template.rawValue,
             templateName: template.displayName,
             instructions: template.reduceInstructions,
+            sourceArtifactId: sourceArtifactId,
             transcript: Summarizer.transcriptLines(
                 segments: segments, speakerNames: speakerNames))
+
+        try await jobs.insert(job)
+        let run: ProcessingRunRecord
+        do {
+            run = try await artifacts.beginRun(
+                transcriptId: transcriptId,
+                jobId: job.id,
+                sourceArtifactId: sourceArtifactId,
+                recipe: #"{"operation":"summary","provider":"codex","template":"\#(template.rawValue)"}"#)
+        } catch {
+            try await jobs.updateState(
+                id: job.id, state: .failed, error: error.localizedDescription)
+            await bus.publish(
+                .failed(jobId: job.id, message: error.localizedDescription))
+            throw error
+        }
+        let step: ProcessingStepRunRecord
+        do {
+            step = try await artifacts.beginStep(
+                runId: run.id,
+                ordinal: 0,
+                processorId: "codex.summary",
+                processorRevision: "1",
+                executionMode: .codex,
+                config: template.rawValue,
+                inputArtifactId: sourceArtifactId)
+        } catch {
+            try await artifacts.failRun(
+                id: run.id, error: error.localizedDescription)
+            try await jobs.updateState(
+                id: job.id, state: .failed, error: error.localizedDescription)
+            await bus.publish(
+                .failed(jobId: job.id, message: error.localizedDescription))
+            throw error
+        }
         let session = Session(
             launch: launch,
             recordingId: recordingId,
             template: template,
             transcriptId: transcriptId,
+            sourceArtifactId: sourceArtifactId,
+            processingRunId: run.id,
+            processingStepId: step.id,
             transcriptFingerprint: Summarizer.fingerprint(
                 transcriptId: transcriptId, segments: segments),
             context: context)
-
-        try await jobs.insert(job)
         sessions[job.id] = session
         await bus.publish(
             .stateChanged(jobId: job.id, state: .postprocessing, stage: job.stage))
@@ -236,16 +288,46 @@ public actor CodexSummaryBridge {
             throw CodexSummaryBridgeError.invalidContent("摘要內容不可為空")
         }
 
-        let normalized = await PostProcessRegistry.apply(
-            PostProcessRegistry.steps(for: ["opencc_s2twp"]), to: content)
-        try await summaries.upsert(
-            SummaryRecord(
-                recordingId: session.recordingId,
-                template: session.template.rawValue,
-                content: normalized,
-                engine: "Codex",
-                transcriptFingerprint: session.transcriptFingerprint))
-        try await jobs.updateState(id: jobId, state: .done, progress: 1.0)
+        do {
+            let normalized = try await postProcess.apply(
+                postProcess.steps(for: ["opencc_s2twp"]), to: content)
+            let artifact = try await artifacts.completeDocumentStep(
+                stepId: session.processingStepId,
+                kind: .summary,
+                label: "\(session.template.displayName)（Codex）",
+                language: "zh-Hant-TW",
+                content: normalized)
+            try await summaries.upsert(
+                SummaryRecord(
+                    recordingId: session.recordingId,
+                    template: session.template.rawValue,
+                    content: normalized,
+                    engine: "Codex",
+                    transcriptFingerprint: session.transcriptFingerprint))
+            try await artifacts.completeRun(
+                id: session.processingRunId,
+                outputArtifactId: artifact.id,
+                activate: false)
+            try await jobs.updateState(id: jobId, state: .done, progress: 1.0)
+        } catch {
+            let processingError = error
+            sessions[jobId] = nil
+            try await artifacts.failStep(
+                id: session.processingStepId,
+                error: processingError.localizedDescription)
+            try await artifacts.failRun(
+                id: session.processingRunId,
+                error: processingError.localizedDescription)
+            try await jobs.updateState(
+                id: jobId,
+                state: .failed,
+                error: processingError.localizedDescription)
+            await bus.publish(
+                .failed(
+                    jobId: jobId,
+                    message: processingError.localizedDescription))
+            throw processingError
+        }
         sessions[jobId] = nil
         await bus.publish(.stateChanged(jobId: jobId, state: .done, stage: nil))
         await bus.publish(
@@ -258,13 +340,15 @@ public actor CodexSummaryBridge {
     public func fail(
         jobId: String, token: String, failure: CodexSummaryFailure
     ) async throws {
-        _ = try authorizedSession(jobId: jobId, token: token)
+        let session = try authorizedSession(jobId: jobId, token: token)
         let message = String(failure.message.prefix(500))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else {
             throw CodexSummaryBridgeError.invalidContent("失敗原因不可為空")
         }
         try await jobs.updateState(id: jobId, state: .failed, error: message)
+        try await artifacts.failStep(id: session.processingStepId, error: message)
+        try await artifacts.failRun(id: session.processingRunId, error: message)
         sessions[jobId] = nil
         await bus.publish(.failed(jobId: jobId, message: message))
     }

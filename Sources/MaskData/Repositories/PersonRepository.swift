@@ -9,11 +9,50 @@ public struct PersonRepository: Sendable {
     }
 
     public func insert(_ person: PersonRecord) async throws {
+        try validate(person)
         try await db.writer.write { try person.insert($0) }
     }
 
     public func update(_ person: PersonRecord) async throws {
+        try validate(person)
         try await db.writer.write { [person] in try person.update($0) }
+    }
+
+    /// Updates only user-editable profile fields, preserving concurrently refreshed voiceprint
+    /// centroids and their model metadata.
+    public func updateProfile(
+        id: String, name: String, colorHex: String?
+    ) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE persons
+                    SET name = ?, colorHex = ?
+                    WHERE id = ?
+                    """,
+                arguments: [name, colorHex, id])
+        }
+    }
+
+    /// Replaces only user-editable profile fields while re-reading the row in
+    /// the same transaction. Persisted centroids, voiceprints, and their model
+    /// provenance are never accepted from the caller or overwritten.
+    @discardableResult
+    public func updateProfile(_ profile: PersonRecord) async throws -> Bool {
+        try await db.writer.write { database in
+            guard var stored = try PersonRecord.fetchOne(
+                database, key: profile.id)
+            else {
+                return false
+            }
+            stored.name = profile.name
+            stored.note = profile.note
+            stored.aliases = profile.aliases
+            stored.colorHex = profile.colorHex
+            stored.archivedAt = profile.archivedAt
+            try stored.update(database)
+            return true
+        }
     }
 
     public func fetch(id: String) async throws -> PersonRecord? {
@@ -99,19 +138,40 @@ public struct PersonRepository: Sendable {
 
     // MARK: - Voiceprints
 
-    public func voiceprints(personId: String) async throws -> [VoiceprintRecord] {
-        try await db.reader.read {
-            try VoiceprintRecord
+    public func voiceprints(
+        personId: String, modelId: String? = nil
+    ) async throws -> [VoiceprintRecord] {
+        if let modelId {
+            try ModelIdentifier.requireCurrent(modelId)
+        }
+        return try await db.reader.read {
+            var request = VoiceprintRecord
                 .filter(Column("personId") == personId)
                 .order(Column("quality").desc)
-                .fetchAll($0)
+            if let modelId {
+                request = request.filter(Column("modelId") == modelId)
+            }
+            return try request.fetchAll($0)
         }
     }
 
     /// 加入 voiceprints 並套用每人上限（淘汰 quality 最低）。
     public func addVoiceprints(_ records: [VoiceprintRecord], capPerPerson: Int = 50) async throws {
         guard let personId = records.first?.personId else { return }
+        guard capPerPerson > 0,
+            records.allSatisfy({ $0.personId == personId }),
+            let modelId = records.first?.modelId,
+            records.allSatisfy({ $0.modelId == modelId })
+        else {
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
+        try ModelIdentifier.requireCurrent(modelId)
         try await db.writer.write { database in
+            // A persisted person centroid represents one embedding space. Samples from an
+            // older model cannot contribute to the replacement centroid.
+            try database.execute(
+                sql: "DELETE FROM voiceprints WHERE personId = ? AND modelId != ?",
+                arguments: [personId, modelId])
             for record in records {
                 try record.insert(database)
             }
@@ -147,29 +207,81 @@ public struct PersonRepository: Sendable {
         }
     }
 
-    public func setCentroid(personId: String, centroid: Data?, dims: Int?) async throws {
+    public func setCentroid(
+        personId: String, centroid: Data?, dims: Int?, modelId: String?
+    ) async throws {
+        switch (centroid, dims, modelId) {
+        case (nil, nil, nil):
+            break
+        case (.some, let dims?, let modelId?) where dims > 0:
+            try ModelIdentifier.requireCurrent(modelId)
+        default:
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
         try await db.writer.write {
             try $0.execute(
-                sql: "UPDATE persons SET centroid = ?, dims = ? WHERE id = ?",
-                arguments: [centroid, dims, personId])
+                sql: """
+                    UPDATE persons
+                    SET centroid = ?, dims = ?, centroidModelId = ?
+                    WHERE id = ?
+                    """,
+                arguments: [centroid, dims, modelId, personId])
         }
     }
 
-    /// 合併人物：voiceprints 與 cluster 指派全部搬到 target，來源刪除。
+    /// 合併人物：voiceprints、cluster 指派與場景成員資格全部搬到 target，來源刪除。
     /// centroid 重算由呼叫端（IdentityService）負責。
-    public func merge(from sourceId: String, into targetId: String) async throws {
+    ///
+    /// source 與 target 相同時直接丟錯：那樣的搬移全是 no-op，最後那句
+    /// `DELETE FROM persons` 會把 target 自己刪掉——連同它的 voiceprints（CASCADE）
+    /// 與 cluster 指派（SET NULL）。DELETE 本身也帶 `id != :target` 護欄，
+    /// 不讓這條路徑只靠應用層自律。
+    public func merge(
+        from sourceId: String, into targetId: String, retainingModelId: String?
+    ) async throws {
+        if let retainingModelId {
+            try ModelIdentifier.requireCurrent(retainingModelId)
+        }
+        guard sourceId != targetId else {
+            throw MaskDataError.invalidPipelineWriteSet("不可把人物合併到自己")
+        }
         try await db.writer.write { database in
             try database.execute(
                 sql: "UPDATE voiceprints SET personId = ? WHERE personId = ?",
                 arguments: [targetId, sourceId])
+            if let retainingModelId {
+                try database.execute(
+                    sql: "DELETE FROM voiceprints WHERE personId = ? AND modelId != ?",
+                    arguments: [targetId, retainingModelId])
+            }
             try database.execute(
                 sql: "UPDATE speaker_clusters SET personId = ? WHERE personId = ?",
                 arguments: [targetId, sourceId])
+            // 場景成員資格是人工維護的名單，搬移而非丟棄；target 已在該場景時忽略。
+            try database.execute(
+                sql: """
+                    INSERT OR IGNORE INTO collection_members (collectionId, personId, addedAt)
+                    SELECT collectionId, :target, addedAt
+                    FROM collection_members WHERE personId = :source
+                    """,
+                arguments: ["target": targetId, "source": sourceId])
             try database.execute(
                 sql: "DELETE FROM collection_members WHERE personId = ?",
                 arguments: [sourceId])
+            // 「我自己」最多一位。把 source 是 me 的事實傳給 target，
+            // 否則合併會靜默弄丟使用者本人的身分。
             try database.execute(
-                sql: "DELETE FROM persons WHERE id = ?", arguments: [sourceId])
+                sql: """
+                    UPDATE persons SET isSelf = 1
+                    WHERE id = :target
+                      AND EXISTS (
+                        SELECT 1 FROM persons WHERE id = :source AND isSelf = 1
+                      )
+                    """,
+                arguments: ["target": targetId, "source": sourceId])
+            try database.execute(
+                sql: "DELETE FROM persons WHERE id = :source AND id != :target",
+                arguments: ["source": sourceId, "target": targetId])
             try database.execute(
                 sql: """
                     UPDATE persons SET voiceprintCount =
@@ -177,6 +289,17 @@ public struct PersonRepository: Sendable {
                     WHERE id = :pid
                     """,
                 arguments: ["pid": targetId])
+        }
+    }
+
+    private func validate(_ person: PersonRecord) throws {
+        switch (person.centroid, person.dims, person.centroidModelId) {
+        case (nil, nil, nil):
+            return
+        case (.some, let dims?, let modelId?) where dims > 0:
+            try ModelIdentifier.requireCurrent(modelId)
+        default:
+            throw MaskDataError.inconsistentModelIdentifiers
         }
     }
 }

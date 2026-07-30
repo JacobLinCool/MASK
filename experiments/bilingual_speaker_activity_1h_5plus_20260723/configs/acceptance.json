@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "experimentId": "bilingual_speaker_activity_1h_5plus_20260723",
+  "metric": "mask_speaker_attribution_accuracy_v1",
+  "languages": ["zh", "en"],
+  "minimumExclusiveAccuracy": 0.975,
+  "requiredDurationSeconds": 3600.0,
+  "minimumReferenceSpeakers": 5,
+  "minimumHoldoutsPerLanguage": 3,
+  "attemptsPerRecording": 1,
+  "aggregation": "minimum_recording_score",
+  "frameStepSeconds": 0.01,
+  "collarSeconds": 0.25,
+  "ignoreReferenceOverlap": true,
+  "oracleSpeakerCount": false,
+  "referenceAvailableAtInference": false
+}

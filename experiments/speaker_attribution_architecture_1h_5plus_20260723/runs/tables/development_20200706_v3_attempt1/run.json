@@ -1,0 +1,23 @@
+{
+  "attemptId" : "1",
+  "audioDurationSeconds" : 3600,
+  "engineConfigPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/configs/architecture_v3.json",
+  "engineConfigSHA256" : "9d1d417e4a91514875ca00f3355ff3f7a3ae64693af9b28c16d12b291febb3f3",
+  "engineConfiguration" : {
+    "accuracyDependentThreshold" : "false",
+    "algorithmVersion" : "moss_wespeaker_recording_attribution_v3",
+    "fluidEvidenceSpeakerCount" : "4",
+    "implementation" : "HybridSpeakerAttributionEngine",
+    "mossSpeakerCountByChunk" : "0:7,1:11",
+    "oracleSpeakerCount" : "none",
+    "referenceRTTMAtInference" : "false",
+    "selectedSpeakerCount" : "7"
+  },
+  "experimentId" : "speaker_attribution_architecture_1h_5plus_20260723",
+  "inferenceWallSeconds" : 35.094709038734436,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/speaker_attribution_architecture_1h_5plus_20260723/runs/raw/records/development_20200706_attribution_v3_attempt1.json",
+  "realTimeFactor" : 102.57956537057021,
+  "runId" : "development_20200706_attribution_v3",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

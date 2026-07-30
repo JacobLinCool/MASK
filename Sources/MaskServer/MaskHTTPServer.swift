@@ -21,7 +21,7 @@ public actor MaskHTTPServer {
     public static let version = "0.2.0"
 
     let services: MaskServices
-    private let configuration: ServerConfiguration
+    let configuration: ServerConfiguration
     private let live: (any LiveSessionControlling)?
     private var serverTask: Task<Void, any Error>?
     public private(set) var boundPort: UInt16?
@@ -80,6 +80,10 @@ public actor MaskHTTPServer {
     // MARK: - 路由
 
     private func registerRoutes(on server: HTTPServer) async {
+        // port 被占用時 start() 會換 port 再建一個 HTTPServer 並重跑這個方法；
+        // 不清空的話 registeredRoutes 會累加成兩三份，OpenAPI 完備性測試看到的是幻影。
+        registeredRoutes.removeAll()
+
         // 免驗證
         await add(server, "GET /v1/health", auth: false) { [services] _ in
             let overview = try await services.stats.overview()
@@ -121,7 +125,7 @@ public actor MaskHTTPServer {
                 EnqueuedDTO(jobId: jobId, recordingId: recordingId), status: .accepted)
         }
         await add(server, "GET /v1/jobs") { [services] request in
-            let limit = Self.query(request, "limit").flatMap(Int.init) ?? 100
+            let limit = try Self.limit(request, default: 100, maximum: 1000)
             let jobs = try await services.jobs.list(limit: limit)
             return Self.json(jobs.map(JobDTO.init))
         }
@@ -134,9 +138,18 @@ public actor MaskHTTPServer {
         }
         await add(server, "DELETE /v1/jobs/:id") { [services] request in
             let id = try Self.param(request, "id")
-            let canceled = try await services.orchestrator.cancelQueued(jobId: id)
-            struct CancelDTO: Codable { var canceled: Bool }
-            return Self.json(CancelDTO(canceled: canceled))
+            let outcome = try await services.cancelJob(id: id)
+            // `canceled` 保留給既有 agent；精確語義看 `outcome`。
+            // `cancellationRequested` 代表取消已送達但 task 還在收斂，
+            // 呼叫端要 poll GET /v1/jobs/{id} 或訂閱 SSE 才知道最終狀態。
+            struct CancelDTO: Codable {
+                var canceled: Bool
+                var outcome: String
+            }
+            return Self.json(
+                CancelDTO(
+                    canceled: outcome == .canceled || outcome == .cancellationRequested,
+                    outcome: outcome.rawValue))
         }
         await add(server, "GET /v1/jobs/:id/events") { [services] request in
             let id = try Self.param(request, "id")
@@ -145,7 +158,7 @@ public actor MaskHTTPServer {
 
         // Recordings
         await add(server, "GET /v1/recordings") { [services] request in
-            let limit = Self.query(request, "limit").flatMap(Int.init) ?? 200
+            let limit = try Self.limit(request, default: 200, maximum: 1000)
             let recordings = try await services.recordings.list(limit: limit)
             return Self.json(recordings.map(RecordingDTO.init))
         }
@@ -162,20 +175,43 @@ public actor MaskHTTPServer {
                 throw APIError.notFound("錄音 \(id)")
             }
             let patch = try await Self.decode(RecordingPatchDTO.self, from: request)
-            if let title = patch.title { recording.title = title }
-            if let collectionId = patch.collectionId {
-                recording.collectionId = collectionId.isEmpty ? nil : collectionId
+            switch patch.title {
+            case .absent:
+                break
+            case .null:
+                throw APIError.badRequest("title 不可為 null")
+            case .value(let title):
+                let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { throw APIError.badRequest("title 不可為空") }
+                recording.title = trimmed
+            }
+            switch patch.collectionId {
+            case .absent:
+                break
+            case .null:
+                recording.collectionId = nil
+            case .value(let collectionId):
+                let trimmed = collectionId.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    // 空字串與 null 同義（既有呼叫端用空字串清除）。
+                    recording.collectionId = nil
+                } else {
+                    // 外鍵目標必須先存在，否則寫入會變成看不懂的 5xx。
+                    guard try await services.collections.fetch(id: trimmed) != nil else {
+                        throw APIError.notFound("場景 \(trimmed)")
+                    }
+                    recording.collectionId = trimmed
+                }
             }
             try await services.recordings.update(recording)
             return Self.json(RecordingDTO(recording))
         }
         await add(server, "DELETE /v1/recordings/:id") { [services] request in
             let id = try Self.param(request, "id")
-            do {
-                try await services.deleteRecording(id: id)
-            } catch is MaskError {
-                throw APIError.notFound("錄音 \(id)")
-            }
+            // 這裡曾經有一個 `catch is MaskError { throw .notFound }`：它會把刪除途中
+            // 任何 MaskError 都偽裝成 404。錯誤對映改由 ErrorResponder 統一負責之後
+            // 「錄音不存在」自然是 404，這層偽裝就是純粹的錯誤來源。
+            try await services.deleteRecording(id: id)
             return HTTPResponse(statusCode: .noContent)
         }
         await add(server, "GET /v1/recordings/:id/segments") { [services] request in
@@ -186,8 +222,8 @@ public actor MaskHTTPServer {
             guard let transcriptId = recording.activeTranscriptId else {
                 return Self.json([SegmentDTO]())
             }
-            let offset = Self.query(request, "offset").flatMap(Int.init) ?? 0
-            let limit = Self.query(request, "limit").flatMap(Int.init)
+            let offset = try Self.offset(request)
+            let limit = try Self.optionalLimit(request, maximum: 10000)
             let segments = try await services.transcripts.segments(
                 transcriptId: transcriptId, offset: offset, limit: limit)
             return Self.json(segments.map(SegmentDTO.init))
@@ -207,8 +243,16 @@ public actor MaskHTTPServer {
                 throw APIError.badRequest(
                     "format 需為 \(ExportFormat.allCases.map(\.rawValue).joined(separator: "|"))")
             }
-            let layer =
-                ExportTextLayer(rawValue: Self.query(request, "text") ?? "edited") ?? .edited
+            // 未知值不得靜默退回 current：`processed`（舊版合法值，語義是「機器處理後、
+            // 不含人工編修」）會變成「含人工編修」，呼叫端拿到語義相反的檔案卻收到 200。
+            // 同一個 handler 的 format 參數本來就是這樣擋的。
+            guard
+                let layer = ExportTextLayer(
+                    rawValue: Self.query(request, "text") ?? "current")
+            else {
+                throw APIError.badRequest(
+                    "text 需為 \(ExportTextLayer.allCases.map(\.rawValue).joined(separator: "|"))")
+            }
             let segments = try await services.transcripts.segments(transcriptId: transcriptId)
             // clusterId → 顯示名稱（人名優先；未確認的建議不算指派）
             var speakerNames: [String: String] = [:]
@@ -239,12 +283,15 @@ public actor MaskHTTPServer {
         }
         await add(server, "GET /v1/recordings/:id/audio") { [services] request in
             let id = try Self.param(request, "id")
-            guard let recording = try await services.recordings.fetch(id: id),
-                let path = recording.storedAudioPath
-            else { throw APIError.notFound("錄音 \(id) 的音訊") }
-            let url = URL(fileURLWithPath: path)
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                throw APIError.notFound("音訊檔")
+            guard try await services.recordings.fetch(id: id) != nil else {
+                throw APIError.notFound("錄音 \(id)")
+            }
+            let url: URL
+            do {
+                url = try services.managedAudio.resolve(
+                    AudioRef(recordingId: id))
+            } catch {
+                throw APIError.notFound("錄音 \(id) 的音訊檔")
             }
             return HTTPResponse(
                 statusCode: .ok,
@@ -253,44 +300,58 @@ public actor MaskHTTPServer {
         }
 
         // PostProcess
-        await add(server, "GET /v1/postprocess/steps") { _ in
-            Self.json(PostProcessRegistry.available)
+        await add(server, "GET /v1/postprocess/steps") { [services] _ in
+            Self.json(services.postProcess.available)
         }
         await add(server, "POST /v1/recordings/:id/postprocess") { [services] request in
             let id = try Self.param(request, "id")
-            struct PostprocessRequestDTO: Codable {
+            struct PostprocessRequestDTO: Decodable {
                 var chain: [String]?
+                var sourceArtifactId: String?
+                var manualOverride: String?
             }
-            let data = try await request.bodyData
-            let chain: [String]
-            if data.isEmpty {
-                chain = PostProcessRegistry.defaultChain
-            } else {
-                let body: PostprocessRequestDTO
-                do {
-                    body = try JSONDecoder().decode(PostprocessRequestDTO.self, from: data)
-                } catch {
-                    throw APIError.badRequest("JSON 解析失敗：\(error)")
-                }
-                chain = body.chain ?? PostProcessRegistry.defaultChain
+            // 空 body 是既有呼叫端的用法，必須維持合法且是最安全的那組預設值。
+            let body =
+                try await Self.decodeOptional(PostprocessRequestDTO.self, from: request)
+            let chain = body?.chain ?? services.postProcess.defaultChain
+            let manualOverride = try Self.manualOverride(body?.manualOverride)
+            if let sourceArtifactId = body?.sourceArtifactId {
+                try await Self.requireSegmentSetArtifact(
+                    services, recordingId: id, artifactId: sourceArtifactId)
             }
-            let jobId = try await services.orchestrator.enqueuePostprocess(
-                recordingId: id, chain: chain)
+            let jobId = try await services.runPostprocess(
+                recordingId: id,
+                chain: chain,
+                sourceArtifactId: body?.sourceArtifactId,
+                manualOverride: manualOverride)
             struct JobIdDTO: Codable { var jobId: String }
             return Self.json(JobIdDTO(jobId: jobId), status: .accepted)
         }
+        /// 人工修改逐字稿文字。**省略 `text` 欄位 = 什麼都不做**；
+        /// 顯式 `null` 才是「還原成最近的自動版本」。兩者的差別是這個端點最重要的語義：
+        /// 把缺欄位也當成 null 的話，一個 `PATCH {}` 就會靜默毀掉使用者的人工編修。
         await add(server, "PATCH /v1/segments/:id") { [services] request in
             let id = try Self.param(request, "id")
-            struct SegmentPatchDTO: Codable {
-                var textEdited: String?
+            struct SegmentPatchDTO: Decodable {
+                var text: Patchable<String> = .absent
+
+                private enum CodingKeys: String, CodingKey { case text }
+
+                init(from decoder: any Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    text = try container.decodePatchable(String.self, forKey: .text)
+                }
             }
             let body = try await Self.decode(SegmentPatchDTO.self, from: request)
-            guard let segment = try await services.transcripts.fetchSegment(id: id) else {
+            guard try await services.transcripts.fetchSegment(id: id) != nil else {
                 throw APIError.notFound("segment \(id)")
             }
-            try await services.transcripts.updateSegmentText(id: id, textEdited: body.textEdited)
-            var updated = segment
-            updated.textEdited = body.textEdited
+            if !body.text.isAbsent {
+                try await services.setSegmentText(segmentId: id, text: body.text.provided)
+            }
+            guard let updated = try await services.transcripts.fetchSegment(id: id) else {
+                throw APIError.notFound("segment \(id)")
+            }
             return Self.json(SegmentDTO(updated))
         }
 
@@ -305,6 +366,9 @@ public actor MaskHTTPServer {
         await add(server, "GET /v1/stats/collections") { [services] _ in
             Self.json(try await services.stats.collectionStats())
         }
+
+        // 逐字稿版本歷程（處理歷程／切換版本）
+        await registerArtifactRoutes(on: server)
 
         // 語者／人物／Collections
         await registerIdentityRoutes(on: server)
@@ -333,36 +397,21 @@ public actor MaskHTTPServer {
             if auth, let token {
                 let header = request.headers[HTTPHeader("Authorization")] ?? ""
                 guard header == "Bearer \(token)" else {
-                    return Self.errorResponse(.unauthorized)
+                    return Self.errorResponse(APIError.unauthorized)
                 }
             }
+            // 錯誤 → 狀態碼的對映只有一處（ErrorResponder），這裡不要再長出特例分支。
             do {
                 return try await handler(request)
-            } catch let error as APIError {
-                return Self.errorResponse(error)
-            } catch let error as CodexSummaryBridgeError {
-                switch error {
-                case .unauthorized:
-                    return Self.errorResponse(.unauthorized)
-                case .sessionNotFound(let jobId):
-                    return Self.errorResponse(.notFound("Codex 摘要工作 \(jobId)"))
-                case .invalidContent(let message):
-                    return Self.errorResponse(.badRequest(message))
-                }
-            } catch let error as MaskError {
-                return Self.json(
-                    ErrorDTO(error: error.errorDescription ?? "\(error)"), status: .badRequest)
             } catch {
-                return Self.json(
-                    ErrorDTO(error: String(describing: error)), status: .internalServerError)
+                return Self.errorResponse(error)
             }
         }
     }
 
-    /// WS 等不經 add() 的路由手動登記。
-    func registerRoute(_ route: String) {
-        registeredRoutes.append(route)
-    }
+    // 這裡曾經有一個 `registerRoute(_:)`，給「不經 add() 的路由」手動登記用。
+    // 它唯一的使用者是 WebSocket 路由，而那正是 bearer token 被繞過的原因；
+    // 現在 WS 也走 add()，所以這個後門一併移除——**所有**路由都必須經過 add()。
 
     // MARK: - 工具
 
@@ -377,24 +426,84 @@ public actor MaskHTTPServer {
             body: data)
     }
 
-    static func errorResponse(_ error: APIError) -> HTTPResponse {
-        let (code, message) = error.statusCodeAndMessage
-        return json(
-            ErrorDTO(error: message),
-            status: HTTPStatusCode(code, phrase: message))
+    /// 所有錯誤回應的唯一出口。status 一律用 FlyingFox 的標準 ASCII 常數——
+    /// reason phrase 會原樣進 status line，塞中文等於送出非 ASCII bytes，
+    /// 而含 CR/LF 的訊息會把 response 撕成兩半。訊息只留在 JSON body。
+    static func errorResponse(_ error: any Error) -> HTTPResponse {
+        ErrorResponder.response(for: error)
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from request: HTTPRequest) async throws -> T {
         let data = try await request.bodyData
+        guard !data.isEmpty else { throw APIError.badRequest("缺少 request body") }
+        return try decodeJSON(type, from: data)
+    }
+
+    /// 空 body 合法的端點用這個：沒有 body ⇒ nil，有 body 才做 JSON 解析與驗證。
+    static func decodeOptional<T: Decodable>(
+        _ type: T.Type, from request: HTTPRequest
+    ) async throws -> T? {
+        let data = try await request.bodyData
+        guard !data.isEmpty else { return nil }
+        return try decodeJSON(type, from: data)
+    }
+
+    /// 解析失敗時只回「哪個欄位不對」——`DecodingError` 的 `debugDescription` 是無界的，
+    /// 會把整段 body 帶回給呼叫端。完整 dump 只進 log。
+    private static func decodeJSON<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
+        } catch let error as DecodingError {
+            ErrorResponder.log.debug(
+                "decode \(String(describing: T.self), privacy: .public) 失敗：\(String(describing: error), privacy: .private)"
+            )
+            throw APIError.badRequest(ErrorResponder.describe(error))
         } catch {
-            throw APIError.badRequest("JSON 解析失敗：\(error)")
+            throw APIError.badRequest("JSON 解析失敗")
         }
+    }
+
+    /// `manualOverride` 欄位。缺欄位／null ⇒ `.preserve`（安全值）；未知字串 ⇒ 400。
+    ///
+    /// **不可呼叫 `ManualOverridePolicy.lenient`**：那會把打錯字的 `"overwirte"` 靜默
+    /// 退回 preserve，呼叫端以為做了破壞性動作、實際什麼都沒發生。
+    /// `lenient` 只給「讀舊 job payload／舊 DB 列」用。
+    static func manualOverride(_ raw: String?) throws -> ManualOverridePolicy {
+        guard let raw else { return .preserve }
+        guard let policy = ManualOverridePolicy(rawValue: raw) else {
+            throw APIError.badRequest("manualOverride 需為 preserve|overwrite")
+        }
+        return policy
     }
 
     static func query(_ request: HTTPRequest, _ name: String) -> String? {
         request.query.first { $0.name == name }?.value
+    }
+
+    /// 分頁上限：缺省用 fallback，非數字回 400，數值一律夾在 `1...maximum`。
+    ///
+    /// SQLite 的 `LIMIT -1` 語義是「不限筆數」——負數直接透傳等於讓一個打錯字的
+    /// 請求把整個資料庫拉出來。
+    static func limit(_ request: HTTPRequest, default fallback: Int, maximum: Int) throws -> Int {
+        try optionalLimit(request, maximum: maximum) ?? fallback
+    }
+
+    /// 同 `limit`，但缺省代表「不分頁」（回 nil）。
+    static func optionalLimit(_ request: HTTPRequest, maximum: Int) throws -> Int? {
+        guard let raw = query(request, "limit"), !raw.isEmpty else { return nil }
+        guard let value = Int(raw) else {
+            throw APIError.badRequest("limit 需為整數")
+        }
+        return min(max(value, 1), maximum)
+    }
+
+    /// 位移：缺省 0，非數字回 400，負數夾成 0。
+    static func offset(_ request: HTTPRequest) throws -> Int {
+        guard let raw = query(request, "offset"), !raw.isEmpty else { return 0 }
+        guard let value = Int(raw) else {
+            throw APIError.badRequest("offset 需為整數")
+        }
+        return max(value, 0)
     }
 
     static func param(_ request: HTTPRequest, _ name: String) throws -> String {
@@ -403,5 +512,28 @@ public actor MaskHTTPServer {
             !value.isEmpty
         else { throw APIError.badRequest("缺少路徑參數 \(name)") }
         return value
+    }
+
+    /// 驗證 artifact 存在、屬於這段錄音目前的逐字稿，而且是可啟用的 segment-set。
+    /// 少了這層，錯誤的 id 會一路掉進 repository 變成看不懂的 5xx。
+    @discardableResult
+    static func requireSegmentSetArtifact(
+        _ services: MaskServices, recordingId: String, artifactId: String
+    ) async throws -> TextArtifactRecord {
+        guard let recording = try await services.recordings.fetch(id: recordingId) else {
+            throw APIError.notFound("錄音 \(recordingId)")
+        }
+        guard let transcriptId = recording.activeTranscriptId else {
+            throw APIError.badRequest("此錄音尚無轉錄結果")
+        }
+        guard let artifact = try await services.textArtifact(id: artifactId),
+            artifact.transcriptId == transcriptId
+        else {
+            throw APIError.notFound("文字版本 \(artifactId)")
+        }
+        guard artifact.scope == .segmentSet else {
+            throw APIError.badRequest("文字版本 \(artifactId) 不是逐句版本，不能當作處理來源")
+        }
+        return artifact
     }
 }

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "implementation": "HybridSpeakerAttributionEngine",
+  "algorithmVersion": "moss_wespeaker_recording_attribution_v4",
+  "oracleSpeakerCount": null,
+  "usesReferenceRTTMAtInference": false,
+  "usesAccuracyDependentThreshold": false
+}

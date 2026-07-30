@@ -45,51 +45,149 @@ struct OpenCCStepTests {
 
 @Suite("PostProcessRegistry")
 struct PostProcessRegistryTests {
+    private let registry = PostProcessRegistry()
+
+    private struct PrefixEngine: SummaryEngine {
+        let engineName: String
+        let isAvailable = true
+
+        func generate(instructions: String, input: String) async throws -> String {
+            "\(engineName):\(input)"
+        }
+    }
+
+    private struct UnavailableEngine: SummaryEngine {
+        let engineName = "unavailable"
+        let isAvailable = false
+
+        func generate(instructions: String, input: String) async throws -> String {
+            Issue.record("不可用的引擎不應收到 generate")
+            return input
+        }
+    }
 
     @Test("parseChain：預設、none、逗號清單")
     func parseChain() {
-        #expect(PostProcessRegistry.parseChain(nil) == PostProcessRegistry.defaultChain)
-        #expect(PostProcessRegistry.parseChain("") == PostProcessRegistry.defaultChain)
-        #expect(PostProcessRegistry.parseChain("none") == [])
+        #expect(registry.parseChain(nil) == registry.defaultChain)
+        #expect(registry.parseChain("") == registry.defaultChain)
+        #expect(registry.parseChain("none") == [])
         #expect(
-            PostProcessRegistry.parseChain("opencc_s2twp, pangu") == ["opencc_s2twp", "pangu"])
+            registry.parseChain("opencc_s2twp, pangu") == ["opencc_s2twp", "pangu"])
     }
 
     @Test("未知 step id 被忽略")
     func unknownStep() {
-        let steps = PostProcessRegistry.steps(for: ["pangu", "no_such_step"])
+        let steps = registry.steps(for: ["pangu", "no_such_step"])
         #expect(steps.count == 1)
         #expect(steps[0].id == "pangu")
     }
 
     @Test("streamingSteps：快速步驟保留、LLM 步驟排除")
-    func streamingFilter() async {
-        let steps = PostProcessRegistry.streamingSteps(
+    func streamingFilter() async throws {
+        let steps = registry.streamingSteps(
             for: ["opencc_s2twp", "pangu", "fm_format"])
         #expect(steps.map(\.id) == ["opencc_s2twp", "pangu"])
 
-        let output = await PostProcessRegistry.apply(steps, to: "我们用MLX做软件")
+        let output = try await registry.apply(steps, to: "我们用MLX做软件")
         #expect(output == "我們用 MLX 做軟體")
+    }
+
+    @Test("注入的文字引擎彼此隔離")
+    func injectedEnginesAreIsolated() async throws {
+        let first = PostProcessRegistry(textEngine: PrefixEngine(engineName: "first"))
+        let second = PostProcessRegistry(textEngine: PrefixEngine(engineName: "second"))
+
+        async let firstOutput = first.apply(first.steps(for: ["fm_format"]), to: "內容")
+        async let secondOutput = second.apply(second.steps(for: ["fm_format"]), to: "內容")
+
+        #expect(try await firstOutput == "first:內容")
+        #expect(try await secondOutput == "second:內容")
+    }
+
+    @Test("智慧格式化不可用時明確失敗，不建立假成功結果")
+    func unavailableFormatterFails() async {
+        let registry = PostProcessRegistry(textEngine: UnavailableEngine())
+        await #expect(throws: MaskError.self) {
+            _ = try await registry.apply(
+                registry.steps(for: ["fm_format"]),
+                to: "原始內容")
+        }
     }
 }
 
-@Suite("後處理 pipeline 整合")
+@Suite("PostProcessConfiguration")
+struct PostProcessConfigurationTests {
+
+    @Test("各語言選項產生固定順序的 chain")
+    func stableChainOrder() {
+        let configuration = PostProcessConfiguration(
+            smartFormattingEnabled: true,
+            chineseConversion: .traditionalToSimplified,
+            cjkLatinSpacingEnabled: true)
+
+        #expect(configuration.chain == ["fm_format", "opencc_t2s", "pangu"])
+        #expect(configuration.storageValue == "fm_format,opencc_t2s,pangu")
+    }
+
+    @Test("chain 可還原成設定，全部關閉明確儲存為 none")
+    func chainRoundTripAndDisabledStorage() {
+        let configuration = PostProcessConfiguration(
+            chain: ["pangu", "fm_format", "opencc_s2twp"])
+        #expect(configuration.smartFormattingEnabled)
+        #expect(configuration.chineseConversion == .simplifiedToTaiwan)
+        #expect(configuration.cjkLatinSpacingEnabled)
+        #expect(configuration.chain == ["fm_format", "opencc_s2twp", "pangu"])
+
+        let disabled = PostProcessConfiguration(
+            smartFormattingEnabled: false,
+            chineseConversion: .unchanged,
+            cjkLatinSpacingEnabled: false)
+        #expect(disabled.chain.isEmpty)
+        #expect(disabled.storageValue == "none")
+    }
+}
+
+@Suite("後處理 pipeline 整合", .timeLimit(.minutes(1)))
 struct PostprocessPipelineTests {
 
-    /// 回傳簡體＋中英相鄰文字的假引擎（含 partial 事件，模擬轉錄途中逐段輸出）。
-    private struct SimplifiedMockEngine: TranscriptionEngine {
-        func transcribe(
-            audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+    /// 回傳簡體＋中英相鄰文字的假後端（含 partial 事件，模擬轉錄途中逐段輸出）。
+    private struct SimplifiedMockBackend: TranscriptionBackend {
+        let location: ComputeLocation = .local
+
+        func state() async -> BackendState {
+            BackendState(
+                location: location,
+                isAvailable: true,
+                modelId: "mask-tests/transcriber@abc123",
+                needsDownload: false)
+        }
+
+        func prepare() async throws {}
+        func release() async {}
+
+        func transcribeChunk(
+            audio: AudioRef,
+            chunk: ChunkPlan.Chunk,
+            options: TranscriptionOptions
         ) -> AsyncThrowingStream<EngineEvent, Error> {
             AsyncThrowingStream { continuation in
+                let midpoint = chunk.durationSeconds / 2
                 let segments = [
-                    MossSegment(start: 0, end: 1, speakerLabel: "S01", text: "我们用MLX做软件"),
-                    MossSegment(start: 1, end: 2, speakerLabel: "S02", text: "网络需要优化"),
+                    MossSegment(
+                        start: 0, end: midpoint,
+                        speakerLabel: "S01", text: "我们用MLX做软件"),
+                    MossSegment(
+                        start: midpoint, end: chunk.durationSeconds,
+                        speakerLabel: "S02", text: "网络需要优化"),
                 ]
                 continuation.yield(.partial(segments: [segments[0]]))
                 continuation.yield(.partial(segments: [segments[1]]))
                 continuation.yield(
-                    .finished(TranscriptionResult(segments: segments, fullText: "")))
+                    .finished(
+                        TranscriptionResult(
+                            segments: segments,
+                            fullText: "",
+                            modelId: "mask-tests/transcriber@abc123")))
                 continuation.finish()
             }
         }
@@ -104,7 +202,7 @@ struct PostprocessPipelineTests {
 
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: SimplifiedMockEngine(),
+            transcriptionBackend: SimplifiedMockBackend(),
             dataDirectory: temp)
         let source = temp.appendingPathComponent("input.wav")
         try makeTestWav(at: source, seconds: 0.5)
@@ -135,13 +233,16 @@ struct PostprocessPipelineTests {
         let tid = try #require(transcriptId)
         let segments = try await services.transcripts.segments(transcriptId: tid)
         #expect(segments[0].textRaw == "我们用MLX做软件")
-        #expect(segments[0].textProcessed == "我們用 MLX 做軟體")
-        #expect(segments[1].textProcessed == "網路需要最佳化")  // twp：優化→最佳化
+        #expect(segments[0].textCurrent == "我們用 MLX 做軟體")
+        #expect(segments[1].textCurrent == "網路需要最佳化")  // twp：優化→最佳化
         #expect(segments[0].displayText == "我們用 MLX 做軟體")
 
-        // transcript 記錄了 chain
         let transcript = try await services.transcripts.fetchTranscript(id: tid)
-        #expect(transcript?.postprocessChain?.contains("opencc_s2twp") == true)
+        let artifacts = try await services.artifacts.artifacts(transcriptId: tid)
+        #expect(artifacts.count == 3)
+        #expect(artifacts.contains { $0.processorId == "opencc_s2twp" })
+        #expect(artifacts.contains { $0.processorId == "pangu" })
+        #expect(transcript?.activeArtifactId == artifacts.first?.id)
     }
 
     @Test("enqueuePostprocess 重跑不同 chain；空 chain 清除")
@@ -153,7 +254,7 @@ struct PostprocessPipelineTests {
 
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: SimplifiedMockEngine(),
+            transcriptionBackend: SimplifiedMockBackend(),
             dataDirectory: temp)
         let source = temp.appendingPathComponent("input.wav")
         try makeTestWav(at: source, seconds: 0.5)
@@ -175,7 +276,7 @@ struct PostprocessPipelineTests {
         var recording = try await services.recordings.fetch(id: recordingId)
         var segments = try await services.transcripts.segments(
             transcriptId: recording!.activeTranscriptId!)
-        #expect(segments[0].textProcessed == nil)
+        #expect(segments[0].textCurrent == segments[0].textRaw)
 
         // 重跑 pangu-only chain
         let stream2 = await services.events.subscribe()
@@ -193,7 +294,34 @@ struct PostprocessPipelineTests {
         recording = try await services.recordings.fetch(id: recordingId)
         segments = try await services.transcripts.segments(
             transcriptId: recording!.activeTranscriptId!)
-        #expect(segments[0].textProcessed == "我们用 MLX 做软件")  // 只加空格、未轉繁
+        #expect(segments[0].textCurrent == "我们用 MLX 做软件")  // 只加空格、未轉繁
+
+        // 可從任一中間版本續跑，而不是被迫回到 raw。
+        let transcriptId = try #require(recording?.activeTranscriptId)
+        let panguArtifact = try #require(
+            try await services.artifacts.artifacts(transcriptId: transcriptId)
+                .first { $0.processorId == "pangu" })
+        let streamFromIntermediate = await services.events.subscribe()
+        let fromIntermediateJobId =
+            try await services.orchestrator.enqueuePostprocess(
+                recordingId: recordingId,
+                chain: ["opencc_s2twp"],
+                sourceArtifactId: panguArtifact.id)
+        fromIntermediateLoop: for await event in streamFromIntermediate {
+            guard event.jobId == fromIntermediateJobId else { continue }
+            if case .completed = event { break fromIntermediateLoop }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break fromIntermediateLoop
+            }
+        }
+        segments = try await services.transcripts.segments(
+            transcriptId: transcriptId)
+        #expect(segments[0].textCurrent == "我們用 MLX 做軟體")
+        let derived = try #require(
+            try await services.artifacts.artifacts(transcriptId: transcriptId)
+                .first { $0.processorId == "opencc_s2twp" })
+        #expect(derived.parentArtifactId == panguArtifact.id)
 
         // 空 chain 清除
         let stream3 = await services.events.subscribe()
@@ -206,6 +334,9 @@ struct PostprocessPipelineTests {
         }
         segments = try await services.transcripts.segments(
             transcriptId: recording!.activeTranscriptId!)
-        #expect(segments[0].textProcessed == nil)
+        #expect(segments[0].textCurrent == segments[0].textRaw)
+        let artifacts = try await services.artifacts.artifacts(
+            transcriptId: transcriptId)
+        #expect(artifacts.count == 3)
     }
 }

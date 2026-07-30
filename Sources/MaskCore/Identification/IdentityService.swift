@@ -50,10 +50,19 @@ public struct IdentityService: Sendable {
             throw MaskError.jobNotFound("需要 personId 或 newPersonName")
         }
 
+        // 使用者親手指派：必須能改掉先前的人工指派，否則「改錯了想改回來」會靜默失效。
         try await speakers.updateAssignment(
-            clusterId: clusterId, personId: targetPersonId, method: .manual, confidence: nil)
-        try await addVoiceprints(from: cluster, personId: targetPersonId)
-        try await recomputeCentroid(personId: targetPersonId)
+            clusterId: clusterId,
+            personId: targetPersonId,
+            method: .manual,
+            confidence: nil,
+            manualOverride: .overwrite)
+        if let modelId = try await addVoiceprints(
+            from: cluster, personId: targetPersonId)
+        {
+            try await recomputeCentroid(
+                personId: targetPersonId, modelId: modelId)
+        }
         try await reevaluateSuggestions(
             recordingId: cluster.recordingId, excluding: clusterId)
         return targetPersonId
@@ -72,20 +81,39 @@ public struct IdentityService: Sendable {
         for var person in all where person.colorHex == nil {
             person.colorHex = PersonColorPalette.next(existing: existing)
             existing.append(person.colorHex)
-            try await persons.update(person)
+            try await persons.updateProfile(
+                id: person.id,
+                name: person.name,
+                colorHex: person.colorHex)
         }
     }
 
     /// 解除指派（回到未知）。
+    ///
+    /// 寫成 `method: .manual` 而不是 `nil` 是刻意的：「人工確認過這個 cluster 不是任何人」
+    /// 本身就是必須被記住的人工決定。寫 `nil` 會讓下次重跑辨識又把人自動指派回去，
+    /// 使用者的否決被靜默忘記。
     public func unassign(clusterId: String) async throws {
         try await speakers.updateAssignment(
-            clusterId: clusterId, personId: nil, method: nil, confidence: nil)
+            clusterId: clusterId,
+            personId: nil,
+            method: .manual,
+            confidence: nil,
+            manualOverride: .overwrite)
     }
 
     /// 從 cluster 挑至多 5 個「最長且最靠近 centroid」的視窗 embedding 寫入 voiceprints。
-    func addVoiceprints(from cluster: SpeakerClusterRecord, personId: String) async throws {
+    func addVoiceprints(
+        from cluster: SpeakerClusterRecord, personId: String
+    ) async throws -> String? {
         let rows = try await speakers.embeddingRows(clusterId: cluster.id)
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty else { return nil }
+        guard let modelId = cluster.centroidModelId,
+            Set(rows.map(\.modelId)) == [modelId]
+        else {
+            throw MaskDataError.inconsistentModelIdentifiers
+        }
+        try ModelIdentifier.requireCurrent(modelId)
         let centroid = cluster.centroid.flatMap {
             EmbeddingCodec.decode($0, dims: cluster.dims ?? 256)
         }
@@ -103,19 +131,26 @@ public struct IdentityService: Sendable {
                 personId: personId,
                 embedding: row.embedding,
                 dims: row.dims,
+                modelId: row.modelId,
                 sourceSegmentId: row.segmentId,
                 sourceRecordingId: cluster.recordingId,
                 quality: row.windowSeconds
             )
         }
         try await persons.addVoiceprints(Array(selected))
+        return modelId
     }
 
-    /// person centroid ＝ 全部 voiceprints 的 quality 加權 normalized mean（可審計、可 undo）。
-    public func recomputeCentroid(personId: String) async throws {
-        let prints = try await persons.voiceprints(personId: personId)
+    /// person centroid 只由同一個 embedding space 的 voiceprints 加權計算。
+    public func recomputeCentroid(
+        personId: String, modelId: String
+    ) async throws {
+        try ModelIdentifier.requireCurrent(modelId)
+        let prints = try await persons.voiceprints(
+            personId: personId, modelId: modelId)
         guard !prints.isEmpty else {
-            try await persons.setCentroid(personId: personId, centroid: nil, dims: nil)
+            try await persons.setCentroid(
+                personId: personId, centroid: nil, dims: nil, modelId: nil)
             return
         }
         let items = prints.compactMap { print -> (vector: [Float], weight: Double)? in
@@ -128,7 +163,8 @@ public struct IdentityService: Sendable {
         try await persons.setCentroid(
             personId: personId,
             centroid: EmbeddingCodec.encode(centroid),
-            dims: centroid.count)
+            dims: centroid.count,
+            modelId: modelId)
     }
 
     /// 確認一位後，同錄音其餘 suggested／未知 cluster 用最新 centroid 重比對。
@@ -142,22 +178,28 @@ public struct IdentityService: Sendable {
             guard cluster.id != excluding,
                 cluster.assignmentMethod != .manual,
                 let centroidData = cluster.centroid,
-                let centroid = EmbeddingCodec.decode(centroidData, dims: cluster.dims ?? 256)
+                let centroid = EmbeddingCodec.decode(centroidData, dims: cluster.dims ?? 256),
+                let modelId = cluster.centroidModelId
             else { continue }
             switch PersonMatcher.match(
-                centroid: centroid, candidates: candidates, thresholds: thresholds)
+                centroid: centroid, modelId: modelId,
+                candidates: candidates, thresholds: thresholds)
             {
+            // 三處都是自動比對的結果（隱含流程）：一律 .preserve，讓 SQL guard 擋住
+            // 已經是 manual 的 cluster。
             case .auto(let personId, let score):
                 try await speakers.updateAssignment(
-                    clusterId: cluster.id, personId: personId, method: .auto, confidence: score)
+                    clusterId: cluster.id, personId: personId, method: .auto,
+                    confidence: score, manualOverride: .preserve)
             case .suggested(let personId, let score):
                 try await speakers.updateAssignment(
                     clusterId: cluster.id, personId: personId, method: .suggested,
-                    confidence: score)
+                    confidence: score, manualOverride: .preserve)
             case .none:
                 if cluster.personId != nil {
                     try await speakers.updateAssignment(
-                        clusterId: cluster.id, personId: nil, method: nil, confidence: nil)
+                        clusterId: cluster.id, personId: nil, method: nil,
+                        confidence: nil, manualOverride: .preserve)
                 }
             }
         }
@@ -165,8 +207,30 @@ public struct IdentityService: Sendable {
 
     /// 合併人物並重算 target centroid。
     public func mergePersons(from sourceId: String, into targetId: String) async throws {
-        try await persons.merge(from: sourceId, into: targetId)
-        try await recomputeCentroid(personId: targetId)
+        guard let source = try await persons.fetch(id: sourceId),
+            let target = try await persons.fetch(id: targetId)
+        else {
+            throw MaskError.notFound("person")
+        }
+        let targetCurrent =
+            target.centroidModelId.flatMap {
+                $0 == ModelIdentifier.legacy ? nil : $0
+            }
+        let sourceCurrent =
+            source.centroidModelId.flatMap {
+                $0 == ModelIdentifier.legacy ? nil : $0
+            }
+        let retainedModelId = targetCurrent ?? sourceCurrent
+        try await persons.merge(
+            from: sourceId, into: targetId,
+            retainingModelId: retainedModelId)
+        if let retainedModelId {
+            try await recomputeCentroid(
+                personId: targetId, modelId: retainedModelId)
+        } else {
+            try await persons.setCentroid(
+                personId: targetId, centroid: nil, dims: nil, modelId: nil)
+        }
     }
 
     /// 比對候選。場景（collection）＝衍生成員（曾在場景錄音中被確認的人）∪ 預先加入者；
@@ -188,9 +252,13 @@ public struct IdentityService: Sendable {
         }
         return pool.compactMap { person in
             guard let data = person.centroid,
-                let vector = EmbeddingCodec.decode(data, dims: person.dims ?? 256)
+                let vector = EmbeddingCodec.decode(data, dims: person.dims ?? 256),
+                let modelId = person.centroidModelId,
+                modelId != ModelIdentifier.legacy,
+                ModelIdentifier.isValid(modelId)
             else { return nil }
-            return PersonMatcher.Candidate(personId: person.id, centroid: vector)
+            return PersonMatcher.Candidate(
+                personId: person.id, centroid: vector, modelId: modelId)
         }
     }
 }

@@ -25,12 +25,17 @@ public struct JobRepository: Sendable {
         }
     }
 
-    /// 崩潰恢復用：抓出所有未完成的 jobs。
-    public func unfinished() async throws -> [JobRecord] {
+    /// 崩潰恢復用：抓出指定 session cutoff 以前建立的未完成 jobs。
+    ///
+    /// `createdBefore` 為 nil 時回傳全部，供任務列表與明確的維運操作使用。
+    public func unfinished(createdBefore: Date? = nil) async throws -> [JobRecord] {
         try await db.reader.read {
-            try JobRecord
+            var request = JobRecord
                 .filter(!["done", "failed", "canceled"].contains(Column("state")))
-                .fetchAll($0)
+            if let createdBefore {
+                request = request.filter(Column("createdAt") < createdBefore)
+            }
+            return try request.fetchAll($0)
         }
     }
 

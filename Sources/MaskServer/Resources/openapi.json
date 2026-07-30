@@ -62,7 +62,7 @@
             "description": "{jobId, recordingId}"
           },
           "400": {
-            "description": "檔案不存在等"
+            "description": "檔案不存在、路徑無效或 JSON 欄位有誤"
           }
         }
       }
@@ -83,6 +83,9 @@
         "responses": {
           "200": {
             "description": "JobDTO 陣列"
+          },
+          "400": {
+            "description": "limit 不是整數"
           }
         }
       }
@@ -110,7 +113,8 @@
         }
       },
       "delete": {
-        "summary": "取消排隊中的任務",
+        "summary": "取消任務（排隊中與執行中皆可）",
+        "description": "取消不具破壞性：不回復任何已提交的寫入，也不碰人工編修欄位，因此不需要二次確認。已經寫進去的結果不會因為取消而回復（例如重新轉錄走到落地之後才取消，新逐字稿已經生效）。",
         "parameters": [
           {
             "name": "id",
@@ -123,7 +127,7 @@
         ],
         "responses": {
           "200": {
-            "description": "{canceled: bool}；執行中的任務目前不可中斷"
+            "description": "{canceled: bool, outcome: string}。outcome：canceled（已從佇列移除，終態已寫入）／cancellationRequested（已送達執行中的任務，仍在收斂——要 poll GET /v1/jobs/{id} 或訂閱 SSE 才知道最終狀態）／alreadyFinished／notFound。canceled 欄位＝outcome 為前兩者，保留給既有呼叫端。"
           }
         }
       }
@@ -131,7 +135,7 @@
     "/v1/jobs/{id}/events": {
       "get": {
         "summary": "任務進度事件流（SSE）",
-        "description": "`event:` 類型：state / progress / segment / done / failed。連上先送狀態快照；終態後結束；每 15 秒 keep-alive。用 `curl -N` 訂閱。",
+        "description": "`event:` 類型：state / progress / segment / segment_reset / done / failed。每個 `segment` payload 都含 `chunkIndex`；`segment_reset` 表示指定 chunk 正在重試，client 應先移除所有相同 `chunkIndex` 的 preview segments。連上先送狀態快照；終態後結束；每 15 秒 keep-alive。用 `curl -N` 訂閱。事件匯流排溢位時會補送一筆最新狀態的 `state` frame（等同重新快照）。",
         "parameters": [
           {
             "name": "id",
@@ -145,6 +149,9 @@
         "responses": {
           "200": {
             "description": "text/event-stream"
+          },
+          "404": {
+            "description": "任務不存在"
           }
         }
       }
@@ -165,6 +172,9 @@
         "responses": {
           "200": {
             "description": "RecordingDTO 陣列"
+          },
+          "400": {
+            "description": "limit 不是整數"
           }
         }
       }
@@ -185,11 +195,15 @@
         "responses": {
           "200": {
             "description": "RecordingDTO"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       },
       "patch": {
-        "summary": "更新錄音（title / collectionId，空字串移除）",
+        "summary": "更新錄音（title / collectionId）",
+        "description": "省略欄位＝不變更。`collectionId: null`（或空字串）＝移出場景，回到預設場景；指定不存在的 collectionId 回 404。`title: null` 回 400。",
         "parameters": [
           {
             "name": "id",
@@ -200,9 +214,38 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "前後空白會被 trim；trim 後不可為空"
+                  },
+                  "collectionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "null 或空字串＝移出場景"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "更新後的 RecordingDTO"
+          },
+          "400": {
+            "description": "title 為空或為 null"
+          },
+          "404": {
+            "description": "錄音或場景不存在"
           }
         }
       },
@@ -221,6 +264,9 @@
         "responses": {
           "204": {
             "description": "已刪除"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
@@ -254,7 +300,13 @@
         ],
         "responses": {
           "200": {
-            "description": "SegmentDTO 陣列（含三層語者欄位）"
+            "description": "SegmentDTO 陣列（text 為目前選取的文字版本；textRaw 為模型原文）"
+          },
+          "400": {
+            "description": "limit/offset 不是整數"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
@@ -290,20 +342,26 @@
           {
             "name": "text",
             "in": "query",
+            "description": "raw＝模型原始輸出；current＝目前版本（含後處理與人工編修）。舊版的 processed／edited 已移除，送出會回 400。",
             "schema": {
               "type": "string",
               "enum": [
                 "raw",
-                "processed",
-                "edited"
+                "current"
               ],
-              "default": "edited"
+              "default": "current"
             }
           }
         ],
         "responses": {
           "200": {
             "description": "檔案下載"
+          },
+          "400": {
+            "description": "尚無轉錄結果，或 format／text 不支援"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
@@ -324,6 +382,9 @@
         "responses": {
           "200": {
             "description": "audio/wav"
+          },
+          "404": {
+            "description": "錄音或其音訊檔不存在"
           }
         }
       }
@@ -342,6 +403,7 @@
           }
         ],
         "requestBody": {
+          "description": "可省略。空 body＝預設 chain＋manualOverride preserve。manualOverride overwrite 會捨棄人工編修的文字，但舊版本仍完整留在GET /v1/recordings/{id}/text-artifacts，可切回。",
           "content": {
             "application/json": {
               "schema": {
@@ -352,7 +414,20 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "[]＝清除後處理結果"
+                    "description": "依序執行的 processor id；[]＝不跑任何 processor，回到 sourceArtifactId（省略時為原始轉錄）。注意 manualOverride 仍然生效：預設的 preserve 會把人工編修疊回去，產出「原始轉錄＋保留人工編修」的新版本並設為目前版本；要真的只剩原始轉錄要送 overwrite。"
+                  },
+                  "sourceArtifactId": {
+                    "type": "string",
+                    "description": "選填；從指定的 segment-set artifact 開始重跑。省略時從原始轉錄開始"
+                  },
+                  "manualOverride": {
+                    "type": "string",
+                    "enum": [
+                      "preserve",
+                      "overwrite"
+                    ],
+                    "default": "preserve",
+                    "description": "遇到人工結果時的處置。preserve（預設，缺欄位亦同）＝人工編修原封保留，自動結果只填補其餘部分；overwrite＝**破壞性**，人工結果會被自動結果取代，只應在使用者明確確認後送出。未知字串回 400。"
                   }
                 }
               }
@@ -362,6 +437,12 @@
         "responses": {
           "202": {
             "description": "{jobId}"
+          },
+          "400": {
+            "description": "此錄音尚無轉錄結果、manualOverride 值無效，或 sourceArtifactId 不是逐句版本"
+          },
+          "404": {
+            "description": "錄音或 sourceArtifactId 不存在"
           }
         }
       }
@@ -382,6 +463,9 @@
         "responses": {
           "200": {
             "description": "SpeakerClusterDTO 陣列"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       },
@@ -397,9 +481,31 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "label"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "顯示名稱；trim 後不可為空"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "SpeakerClusterDTO"
+          },
+          "400": {
+            "description": "label 為空"
           },
           "404": {
             "description": "錄音不存在"
@@ -410,6 +516,7 @@
     "/v1/recordings/{id}/identify": {
       "post": {
         "summary": "重跑語者辨識（重用既有聲紋）",
+        "description": "body 可省略。manualOverride overwrite 會清掉這份錄音**全部**的人工語者結果（人工指定的語者、人工新增的語者、人工改過的名稱、語者→人物的指派、待處理提案），而且**不可還原**——語者層沒有版本歷程。人物本身、聲紋樣本與逐字稿文字不受影響。",
         "parameters": [
           {
             "name": "id",
@@ -420,9 +527,36 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "可省略；空 body＝preserve。",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manualOverride": {
+                    "type": "string",
+                    "enum": [
+                      "preserve",
+                      "overwrite"
+                    ],
+                    "default": "preserve",
+                    "description": "遇到人工結果時的處置。preserve（預設，缺欄位亦同）＝人工編修原封保留，自動結果只填補其餘部分；overwrite＝**破壞性**，人工結果會被自動結果取代，只應在使用者明確確認後送出。未知字串回 400。"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "description": "{jobId}"
+          },
+          "400": {
+            "description": "manualOverride 值無效，或此錄音尚無轉錄結果"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
@@ -430,6 +564,7 @@
     "/v1/recordings/{id}/retranscribe": {
       "post": {
         "summary": "重新轉錄（pipeline 從頭重跑；逐字稿與語者標注重置，人物與聲紋保留）",
+        "description": "刻意沒有 manualOverride 參數：這條路徑會刪掉整棵文字版本樹並重建 segments（全新 id），本來就是文字與語者兩層同時覆寫且無法還原，preserve 在語義上無法定義。",
         "parameters": [
           {
             "name": "id",
@@ -443,13 +578,20 @@
         "responses": {
           "202": {
             "description": "{jobId}"
+          },
+          "400": {
+            "description": "音訊檔遺失"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
     },
     "/v1/segments/{id}": {
       "patch": {
-        "summary": "人工編修 segment 文字（textEdited；null 還原）",
+        "summary": "建立新的人工編修文字版本",
+        "description": "**省略 `text` 欄位＝什麼都不做**；顯式 `null` 才是「還原成最近的自動版本」。兩者必須分辨清楚——把缺欄位當成 null 的話，一個 `PATCH {}` 就會靜默毀掉人工編修。",
         "parameters": [
           {
             "name": "id",
@@ -460,9 +602,34 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "新的文字；null＝還原該句最近的非人工版本"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "更新後的 SegmentDTO"
+          },
+          "400": {
+            "description": "JSON 無效"
+          },
+          "404": {
+            "description": "segment 不存在"
           }
         }
       }
@@ -493,6 +660,9 @@
         "responses": {
           "200": {
             "description": "SummaryDTO 陣列（content 為 Markdown）"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       },
@@ -534,6 +704,12 @@
         "responses": {
           "202": {
             "description": "{jobId}；進度可訂 /v1/jobs/{id}/events"
+          },
+          "400": {
+            "description": "template 不支援或此錄音沒有可摘要的內容"
+          },
+          "404": {
+            "description": "錄音不存在"
           }
         }
       }
@@ -558,6 +734,9 @@
           },
           "401": {
             "description": "capability token 無效"
+          },
+          "404": {
+            "description": "摘要工作不存在或已失效"
           }
         }
       }
@@ -603,6 +782,9 @@
           },
           "401": {
             "description": "capability token 無效"
+          },
+          "404": {
+            "description": "摘要工作不存在或已失效"
           }
         }
       }
@@ -644,6 +826,9 @@
           },
           "401": {
             "description": "capability token 無效"
+          },
+          "404": {
+            "description": "摘要工作不存在或已失效"
           }
         }
       }
@@ -685,6 +870,9 @@
           },
           "401": {
             "description": "capability token 無效"
+          },
+          "404": {
+            "description": "摘要工作不存在或已失效"
           }
         }
       }
@@ -702,7 +890,7 @@
     "/v1/speakers/{clusterId}/assign": {
       "post": {
         "summary": "指派 cluster 給人物（personId 或 newPersonName）",
-        "description": "回寫聲紋樣本、重算人物 centroid、重評同錄音其他建議。",
+        "description": "回寫聲紋樣本、重算人物 centroid、重評同錄音其他建議。personId 與 newPersonName 至少要有一個。",
         "parameters": [
           {
             "name": "clusterId",
@@ -713,9 +901,35 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "personId": {
+                    "type": "string",
+                    "description": "既有人物 id"
+                  },
+                  "newPersonName": {
+                    "type": "string",
+                    "description": "沒有 personId 時用這個名字建立新人物"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "更新後的 SpeakerClusterDTO"
+          },
+          "400": {
+            "description": "personId 與 newPersonName 都沒有給"
+          },
+          "404": {
+            "description": "cluster 或人物不存在"
           }
         }
       },
@@ -734,6 +948,9 @@
         "responses": {
           "204": {
             "description": "已解除"
+          },
+          "404": {
+            "description": "cluster 不存在"
           }
         }
       }
@@ -758,9 +975,38 @@
       },
       "post": {
         "summary": "建立人物",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "trim 後不可為空"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "colorHex": {
+                    "type": "string",
+                    "description": "省略時自動從配色盤挑一個"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "PersonDTO"
+          },
+          "400": {
+            "description": "name 為空"
           }
         }
       }
@@ -801,11 +1047,15 @@
         "responses": {
           "200": {
             "description": "PersonDTO"
+          },
+          "404": {
+            "description": "人物不存在"
           }
         }
       },
       "patch": {
-        "summary": "更新人物（name/note/colorHex/archived）",
+        "summary": "更新人物（name/note/aliases/colorHex/archived）",
+        "description": "省略的欄位不變更。aliases 是整組取代（[] ＝清空）；別稱會與名字一起餵給模型當 hotword。",
         "parameters": [
           {
             "name": "id",
@@ -816,9 +1066,47 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "空字串＝清除"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "整組取代；空字串會被濾掉"
+                  },
+                  "colorHex": {
+                    "type": "string"
+                  },
+                  "archived": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "PersonDTO"
+          },
+          "400": {
+            "description": "name 為空"
+          },
+          "404": {
+            "description": "人物不存在"
           }
         }
       },
@@ -837,6 +1125,9 @@
         "responses": {
           "204": {
             "description": "已刪除"
+          },
+          "404": {
+            "description": "人物不存在"
           }
         }
       }
@@ -854,9 +1145,34 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sourceId"
+                ],
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "description": "被合併掉的人物；不可等於目標 id"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "合併後的 PersonDTO"
+          },
+          "400": {
+            "description": "sourceId 等於目標 id"
+          },
+          "404": {
+            "description": "任一人物不存在"
           }
         }
       }
@@ -877,13 +1193,17 @@
         "responses": {
           "200": {
             "description": "VoiceprintDTO 陣列"
+          },
+          "404": {
+            "description": "人物不存在"
           }
         }
       }
     },
     "/v1/voiceprints/{id}": {
       "delete": {
-        "summary": "刪除聲紋樣本",
+        "summary": "刪除聲紋樣本（冪等）",
+        "description": "不存在的 id 也回 204：這一層沒有讀取單筆聲紋的入口，無從分辨「本來就沒有」。",
         "parameters": [
           {
             "name": "id",
@@ -912,9 +1232,34 @@
       },
       "post": {
         "summary": "建立場景",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "trim 後不可為空"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "CollectionDTO"
+          },
+          "400": {
+            "description": "name 為空"
           }
         }
       }
@@ -922,6 +1267,7 @@
     "/v1/collections/{id}": {
       "delete": {
         "summary": "刪除場景（錄音與人物保留）",
+        "description": "預設場景不可刪除：它是 collectionId 為 null 的錄音的歸屬，而且它的詞彙表會隨場景一起 CASCADE 消失。",
         "parameters": [
           {
             "name": "id",
@@ -935,6 +1281,12 @@
         "responses": {
           "204": {
             "description": "已刪除"
+          },
+          "400": {
+            "description": "預設場景不可刪除"
+          },
+          "404": {
+            "description": "場景不存在"
           }
         }
       }
@@ -952,9 +1304,34 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "personIds"
+                ],
+                "properties": {
+                  "personIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "整組取代；重複的 id 會被去除"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "CollectionDTO"
+          },
+          "404": {
+            "description": "場景或任一人物不存在"
           }
         }
       }
@@ -1031,6 +1408,9 @@
           },
           "400": {
             "description": "已有進行中的 session"
+          },
+          "404": {
+            "description": "collectionId 指定的場景不存在"
           }
         }
       },
@@ -1049,6 +1429,9 @@
         "responses": {
           "200": {
             "description": "{recordingId}；隨後自動排入 identify＋postprocess job"
+          },
+          "400": {
+            "description": "沒有進行中的 session"
           }
         }
       }
@@ -1056,10 +1439,13 @@
     "/v1/live/events": {
       "get": {
         "summary": "即時事件流（WebSocket）",
-        "description": "訊息 JSON `type`：state / level / turnStarted / turnFinal / failed / saved。",
+        "description": "訊息 JSON `type`：state / level / turnStarted / turnFinal / failed / saved。與其他端點一樣需要 bearer token：可用 `Authorization: Bearer <token>` header，或（瀏覽器設不了 header）用 `?token=<token>` query。帶 `Origin` header 且非 loopback 來源的 handshake 一律拒絕——WebSocket 不受同源政策保護。",
         "responses": {
           "101": {
             "description": "Switching Protocols"
+          },
+          "401": {
+            "description": "token 無效或 Origin 非 loopback"
           }
         }
       }
@@ -1080,6 +1466,9 @@
         "responses": {
           "200": {
             "description": "VocabularyTermDTO 陣列"
+          },
+          "404": {
+            "description": "場景不存在"
           }
         }
       },
@@ -1095,9 +1484,36 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "term"
+                ],
+                "properties": {
+                  "term": {
+                    "type": "string",
+                    "description": "逐字詞彙；trim 後不可為空"
+                  },
+                  "pinned": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "釘選的詞一定會進啟用集"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "VocabularyTermDTO"
+          },
+          "400": {
+            "description": "term 為空"
           },
           "404": {
             "description": "場景不存在"
@@ -1105,7 +1521,7 @@
         }
       },
       "put": {
-        "summary": "整組取代場景詞彙表（agent 整理後寫回；已存在的詞保留 addedAt/useCount）",
+        "summary": "整組取代場景詞彙表（agent 整理後寫回；已存在的詞保留 addedAt）",
         "parameters": [
           {
             "name": "id",
@@ -1116,6 +1532,39 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "terms"
+                ],
+                "properties": {
+                  "terms": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "term"
+                      ],
+                      "properties": {
+                        "term": {
+                          "type": "string"
+                        },
+                        "pinned": {
+                          "type": "boolean",
+                          "default": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "VocabularyTermDTO 陣列"
@@ -1139,9 +1588,30 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pinned"
+                ],
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "已更新"
+          },
+          "404": {
+            "description": "詞彙不存在"
           }
         }
       },
@@ -1160,6 +1630,9 @@
         "responses": {
           "204": {
             "description": "已刪除"
+          },
+          "404": {
+            "description": "詞彙不存在"
           }
         }
       }
@@ -1178,12 +1651,40 @@
       },
       "put": {
         "summary": "建立/更新使用者身分（name, aliases）",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "trim 後不可為空"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SelfPersonDTO"
           },
           "201": {
             "description": "SelfPersonDTO"
+          },
+          "400": {
+            "description": "name 為空"
           }
         }
       }
@@ -1238,6 +1739,25 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "新的顯示名稱；null 或空字串＝還原成自動標籤"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SpeakerClusterDTO"
@@ -1261,6 +1781,25 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clusterId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "目標語者；null 或省略＝解除指派"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SegmentDTO"
@@ -1273,7 +1812,8 @@
     },
     "/v1/segments/{id}/speaker/suggestion": {
       "post": {
-        "summary": "接受／駁回系統對該句語者的提案（accept: bool）；兩者都鎖成人工結果",
+        "summary": "接受／駁回系統對該句語者的提案；兩者都鎖成人工結果",
+        "description": "沒有待處理提案時回 409：「駁回」會把該句鎖成人工結果，對一句從沒被提案過的話這麼做，等於使用者什麼都沒編輯卻讓自動辨識永遠不再修正它。",
         "parameters": [
           {
             "name": "id",
@@ -1284,12 +1824,34 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accept"
+                ],
+                "properties": {
+                  "accept": {
+                    "type": "boolean",
+                    "description": "true＝採用提案；false＝維持現行指派"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SegmentDTO"
           },
           "404": {
             "description": "segment 不存在"
+          },
+          "409": {
+            "description": "這句沒有待處理的語者提案"
           }
         }
       }
@@ -1307,15 +1869,109 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "startTime",
+                  "endTime"
+                ],
+                "properties": {
+                  "startTime": {
+                    "type": "number",
+                    "description": "秒；不可為負數"
+                  },
+                  "endTime": {
+                    "type": "number",
+                    "description": "秒；必須大於 startTime 且不超出錄音長度"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "SegmentDTO"
           },
           "400": {
-            "description": "時間無效"
+            "description": "時間無效（負數、end ≤ start，或超出錄音長度）"
           },
           "404": {
             "description": "segment 不存在"
+          }
+        }
+      }
+    },
+    "/v1/recordings/{id}/text-artifacts": {
+      "get": {
+        "summary": "逐字稿的文字版本歷程與處理紀錄",
+        "description": "回傳 {transcriptId, activeArtifactId, artifacts, runs}。`kind: human_edit` 的版本永遠不會被刪除——即使某次重跑用了 manualOverride overwrite，人工編修的版本仍列在這裡，可用 PUT /v1/recordings/{id}/text-artifacts/active 切回去。`runs[].manualOverride` 看得出每次重跑是保留還是捨棄人工編修。錄音尚未轉錄時回空陣列且 transcriptId 為 null。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{transcriptId, activeArtifactId, artifacts:[{id,parentArtifactId,scope,kind,label,language,mediaType,processorId,processorRevision,modelId,createdAt,active,selectable}], runs:[{id,jobId,sourceArtifactId,outputArtifactId,recipe,manualOverride,state,error,createdAt,finishedAt}]}"
+          },
+          "404": {
+            "description": "錄音不存在"
+          }
+        }
+      }
+    },
+    "/v1/recordings/{id}/text-artifacts/active": {
+      "put": {
+        "summary": "切換目前顯示的文字版本",
+        "description": "把某個逐句版本設為目前版本。這是 manualOverride overwrite 之後救回人工編修的唯一路徑：切回去之後文字與人工旗標會完全復原，下一次 preserve 的重跑也會以它為基準保留人工列。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "artifactId"
+                ],
+                "properties": {
+                  "artifactId": {
+                    "type": "string",
+                    "description": "必須是這份逐字稿的 segment_set 版本（selectable: true）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "與 GET 相同的版本歷程（activeArtifactId 已更新）"
+          },
+          "400": {
+            "description": "錄音尚無轉錄結果，或該版本不是逐句版本"
+          },
+          "404": {
+            "description": "錄音或版本不存在（版本不屬於這份逐字稿亦同）"
           }
         }
       }

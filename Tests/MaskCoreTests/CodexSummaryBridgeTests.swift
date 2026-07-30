@@ -10,13 +10,17 @@ struct CodexSummaryBridgeTests {
         bridge: CodexSummaryBridge,
         jobs: JobRepository,
         summaries: SummaryRepository,
+        artifacts: ArtifactRepository,
         recording: RecordingRecord,
         transcript: TranscriptRecord
     ) {
         let database = try AppDatabase.inMemory()
         let recording = RecordingRecord(title: "產品週會", sourceType: .file)
         try await RecordingRepository(database).insert(recording)
-        let transcript = TranscriptRecord(recordingId: recording.id, engine: "test")
+        let transcript = TranscriptRecord(
+            recordingId: recording.id,
+            engine: "test",
+            modelRevision: "test/transcriber@abc123")
         let segments = [
             SegmentRecord(
                 transcriptId: transcript.id, idx: 0, startTime: 0, endTime: 2,
@@ -28,9 +32,11 @@ struct CodexSummaryBridgeTests {
         try await TranscriptRepository(database).insertTranscript(transcript, segments: segments)
         let bus = JobEventBus()
         return (
-            CodexSummaryBridge(database: database, bus: bus),
+            CodexSummaryBridge(
+                database: database, bus: bus, postProcess: PostProcessRegistry()),
             JobRepository(database),
             SummaryRepository(database),
+            ArtifactRepository(database),
             recording,
             transcript)
     }
@@ -49,6 +55,7 @@ struct CodexSummaryBridgeTests {
         #expect(context.recordingTitle == "產品週會")
         #expect(context.transcript.count == 2)
         #expect(context.transcript[0].contains("S01：我們下週發布"))
+        #expect(!context.sourceArtifactId.isEmpty)
 
         let link = try #require(
             launch.deepLink(baseURL: URL(string: "http://127.0.0.1:27121")!))
@@ -91,6 +98,13 @@ struct CodexSummaryBridgeTests {
         #expect(summary?.engine == "Codex")
         #expect(summary?.content.contains("下週發布") == true)
         #expect(summary?.transcriptFingerprint.isEmpty == false)
+        let artifacts = try await fixture.artifacts.artifacts(
+            transcriptId: fixture.transcript.id)
+        let summaryArtifact = try #require(
+            artifacts.first { $0.kind == .summary && $0.scope == .document })
+        #expect(
+            try await fixture.artifacts.document(artifactId: summaryArtifact.id)?
+                .contains("下週發布") == true)
 
         await #expect(throws: CodexSummaryBridgeError.sessionNotFound(launch.jobId)) {
             _ = try await fixture.bridge.context(

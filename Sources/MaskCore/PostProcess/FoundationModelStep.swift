@@ -5,11 +5,12 @@ import Foundation
 #endif
 
 /// 用 Apple on-device Foundation Model 逐段整理文字：補標點、修正明顯辨識雜訊。
-/// 模型不可用（未開啟 Apple Intelligence、模型下載中）時原文通過；
-/// 單段失敗（rate limit、超長）也回退原文——後處理永遠不能弄丟內容。
+/// 模型不可用或單段失敗時向上拋出，避免產生名義上成功、實際未處理的 artifact。
 public struct FoundationModelStep: PostProcessStep {
     public let id = "fm_format"
     public let displayName = "Apple 智慧格式化（標點／斷句）"
+    public let processorRevision = "prompt@1"
+    public let modelId: String? = "apple.system-language-model"
     /// LLM 逐段約 1 秒，不適合即時顯示路徑。
     public let isStreamable = false
 
@@ -25,26 +26,29 @@ public struct FoundationModelStep: PostProcessStep {
 
     public func process(_ text: String) async throws -> String {
         #if canImport(FoundationModels)
-            guard Self.isAvailable else { return text }
+            guard Self.isAvailable else {
+                throw MaskError.engineReturnedNoResult
+            }
             // 逐字稿單段通常 <100 字，遠低於 4096 token context
             let session = LanguageModelSession(
                 instructions: """
-                    你是逐字稿的格式整理員。使用者給你一段口語轉錄文字，你輸出整理後的同一段文字：
+                    你是多語言逐字稿的格式整理員。使用者會給你一段任意語言的口語轉錄文字，你輸出整理後的同一段文字：
                     - 補上合適的標點符號
+                    - 嚴格保留輸入使用的語言，不得翻譯或轉換中文簡繁字體
                     - 保留所有原始內容與口語詞（呃、嗯等一律保留），不得增刪、改寫或翻譯
                     - 不要加任何說明或前後綴
                     """)
-            do {
-                let response = try await session.respond(
-                    to: text, generating: FormattedSegment.self)
-                let formatted = response.content.formattedText
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return formatted.isEmpty ? text : formatted
-            } catch {
-                return text
+            let response = try await session.respond(
+                to: text, generating: FormattedSegment.self)
+            let formatted = response.content.formattedText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !formatted.isEmpty else {
+                throw MaskError.engineReturnedNoResult
             }
+            return formatted
         #else
-            return text
+            throw MaskError.liveSession(
+                String(localized: "此系統不支援 FoundationModels"))
         #endif
     }
 }

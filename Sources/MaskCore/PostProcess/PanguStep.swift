@@ -6,6 +6,7 @@ import Foundation
 public struct PanguStep: PostProcessStep {
     public let id = "pangu"
     public let displayName = "盤古之白（中英加空格）"
+    public let processorRevision = "mask@1"
 
     public init() {}
 

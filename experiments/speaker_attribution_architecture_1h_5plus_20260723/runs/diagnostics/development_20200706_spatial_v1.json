@@ -1,0 +1,1055 @@
+[
+  {
+    "accuracy": 0.9475256601535116,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_all_spatial_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9473602847333321,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_all_spatial_global_kmeans"
+  },
+  {
+    "accuracy": 0.9473602847333321,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ild_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9473602847333321,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ild_global_prototype"
+  },
+  {
+    "accuracy": 0.9472740019054124,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9472740019054124,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9472740019054124,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9471158167208931,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.9470403192464633,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9469899875968435,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ild_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9469899875968435,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ild_global_kmeans"
+  },
+  {
+    "accuracy": 0.9469001096510938,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9468066365875142,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9468066365875142,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9467670902913843,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9466664269921446,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9466232855781849,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_all_spatial_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9466232855781849,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_all_spatial_global_prototype"
+  },
+  {
+    "accuracy": 0.946299724973486,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.946299724973486,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_global_kmeans"
+  },
+  {
+    "accuracy": 0.946299724973486,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_vote_spatial_ipd_global_prototype"
+  },
+  {
+    "accuracy": 0.9453721845733494,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9453542089841994,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_global_prototype"
+  },
+  {
+    "accuracy": 0.94519242868185,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9450701946756305,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9450701946756305,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_chunk_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9447610145422516,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9447610145422516,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_chunk_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9439413276770147,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9435027233017562,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9426506803760494,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9424062123636102,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9419460372813719,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_global_prototype"
+  },
+  {
+    "accuracy": 0.9419460372813719,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_global_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9416080962053531,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9416080962053531,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_chunk_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.941108374826985,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9406913411587065,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9406913411587065,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_global_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9399615322392192,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_global_kmeans"
+  },
+  {
+    "accuracy": 0.9397602056407399,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ipd_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9392892452050116,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9383077780374252,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9371717208031494,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_chunk_prototype"
+  },
+  {
+    "accuracy": 0.9371717208031494,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_chunk_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9357085078463446,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9357085078463446,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_chunk_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.9346084017903686,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_global_kmeans"
+  },
+  {
+    "accuracy": 0.9346084017903686,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_global_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.9341841778864303,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_global_prototype"
+  },
+  {
+    "accuracy": 0.9341841778864303,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_global_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.9208642663263289,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9208642663263289,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ipd_gcc_global_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.9157088673581276,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.9157088673581276,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_chunk_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.9094353867448005,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_global_kmeans"
+  },
+  {
+    "accuracy": 0.9094353867448005,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_gcc_global_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.8664737286764573,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_all_spatial_global_prototype"
+  },
+  {
+    "accuracy": 0.8470169509805684,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_all_spatial_chunk_prototype"
+  },
+  {
+    "accuracy": 0.8124103467491147,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_all_spatial_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.8087577070338481,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ild_global_prototype"
+  },
+  {
+    "accuracy": 0.8056874764070392,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ild_chunk_prototype"
+  },
+  {
+    "accuracy": 0.8001078535348997,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_all_spatial_global_kmeans"
+  },
+  {
+    "accuracy": 0.7706422678003272,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ild_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.7657996440833348,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "joint_borda_spatial_ild_global_kmeans"
+  },
+  {
+    "accuracy": 0.7392640793802017,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_chunk_prototype"
+  },
+  {
+    "accuracy": 0.7392640793802017,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_chunk_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.7386600995847639,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_global_prototype"
+  },
+  {
+    "accuracy": 0.7386600995847639,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_global_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.6695295788319462,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.6695295788319462,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_chunk_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.6322194459923424,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_global_kmeans"
+  },
+  {
+    "accuracy": 0.6322194459923424,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_all_spatial_global_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.5818122988980964,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_chunk_prototype"
+  },
+  {
+    "accuracy": 0.5818122988980964,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_chunk_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.5678021247146375,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_global_prototype"
+  },
+  {
+    "accuracy": 0.5678021247146375,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_global_prototype_with_seed"
+  },
+  {
+    "accuracy": 0.5677446028293577,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_chunk_kmeans"
+  },
+  {
+    "accuracy": 0.5677446028293577,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_chunk_kmeans_with_seed"
+  },
+  {
+    "accuracy": 0.5595153781165177,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_global_kmeans"
+  },
+  {
+    "accuracy": 0.5595153781165177,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "spatial_ild_global_kmeans_with_seed"
+  }
+]

@@ -1,0 +1,145 @@
+[
+  {
+    "accuracy": 0.9468102317053442,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.9467994463518542,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_all_discrete_plurality"
+  },
+  {
+    "accuracy": 0.9466556416386547,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_local_with_local_fluid"
+  },
+  {
+    "accuracy": 0.9453865650446693,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_all_discrete_with_local_fluid"
+  },
+  {
+    "accuracy": 0.9453865650446693,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_final_with_local_fluid"
+  },
+  {
+    "accuracy": 0.9434595818877963,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_local"
+  },
+  {
+    "accuracy": 0.9434595818877963,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_local_with_final"
+  },
+  {
+    "accuracy": 0.9403354244935378,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_final"
+  },
+  {
+    "accuracy": 0.9403354244935378,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_final_with_final"
+  },
+  {
+    "accuracy": 0.9401844295446783,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_all_discrete"
+  },
+  {
+    "accuracy": 0.9401844295446783,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "leave_tracklet_out_all_discrete_with_final"
+  }
+]

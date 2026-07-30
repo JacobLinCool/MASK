@@ -1,5 +1,37 @@
 # MOSS full-context speaker-path architecture
 
+## Status: target architecture, not the shipping path
+
+**This document describes where speaker attribution is going, not what MASK currently
+ships.** Read this section before treating anything below as a description of runtime
+behaviour.
+
+As of this revision:
+
+- **What ships**: `HybridSpeakerAttributionEngine` (`Sources/MaskEngine/`). It is the only
+  attribution engine instantiated in the product — `Apps/Mask/MaskApp/AppModel.swift`,
+  `Sources/MaskCLI/MaskCLI.swift`, and `Sources/MaskDiarizationBenchmarkKit/` all
+  construct it directly. The README describes this path, and the README is accurate.
+- **What is described below**: the MOSS full-context speaker-path design.
+  `MossFullContextSpeakerPathDiarizer` and the surrounding types in
+  `Sources/MaskEngine/MossSpeakerPathInference.swift` exist and compile, but the symbol is
+  **never instantiated anywhere in the repository**. That code is experimental and unwired.
+- The "previous production path is not the target architecture" paragraph in *Decision*
+  refers to the Hybrid path. That paragraph states a design intent about the future; it is
+  not a statement that the Hybrid path has been retired. It has not.
+
+Two consequences for anyone editing this area:
+
+1. Changing behaviour that users observe means changing
+   `HybridSpeakerAttributionEngine`. Editing the Moss speaker-path code changes nothing
+   that ships.
+2. Whether to wire the Moss path in, keep both behind a switch, or delete it is an
+   **open product decision that has not been made**. Do not resolve it as a side effect of
+   another change.
+
+Accuracy claims below are targets and acceptance criteria, not measured results for
+shipped code.
+
 ## Decision
 
 Long-form diarization is one canonical MOSS-based inference path. MASK does not train a

@@ -1,0 +1,11 @@
+{
+  "attemptId" : "1",
+  "audioDurationSeconds" : 3600,
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "inferenceWallSeconds" : 22.014710903167725,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/primary_1h_5plus_attempt1.json",
+  "realTimeFactor" : 163.52701681319792,
+  "runId" : "primary_1h_5plus_v1",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

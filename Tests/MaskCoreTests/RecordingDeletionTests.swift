@@ -7,9 +7,24 @@ import Testing
 @Suite("錄音刪除與孤兒檔清掃")
 struct RecordingDeletionTests {
 
-    private struct NoopEngine: TranscriptionEngine {
-        func transcribe(
-            audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+    private struct NoopBackend: TranscriptionBackend {
+        let location: ComputeLocation = .local
+
+        func state() async -> BackendState {
+            BackendState(
+                location: location,
+                isAvailable: true,
+                modelId: "mask-tests/noop@fixture",
+                needsDownload: false)
+        }
+
+        func prepare() async throws {}
+        func release() async {}
+
+        func transcribeChunk(
+            audio: AudioRef,
+            chunk: ChunkPlan.Chunk,
+            options: TranscriptionOptions
         ) -> AsyncThrowingStream<EngineEvent, Error> {
             AsyncThrowingStream { $0.finish() }
         }
@@ -23,7 +38,9 @@ struct RecordingDeletionTests {
         try FileManager.default.createDirectory(
             at: temp.appendingPathComponent("peaks"), withIntermediateDirectories: true)
         let services = MaskServices(
-            database: try AppDatabase.inMemory(), engine: NoopEngine(), dataDirectory: temp)
+            database: try AppDatabase.inMemory(),
+            transcriptionBackend: NoopBackend(),
+            dataDirectory: temp)
         return (services, temp)
     }
 
@@ -33,17 +50,18 @@ struct RecordingDeletionTests {
         defer { try? FileManager.default.removeItem(at: temp) }
 
         // 建錄音＋檔案
-        var recording = RecordingRecord(title: "要刪的", sourceType: .file, durationSeconds: 10)
-        let wav = temp.appendingPathComponent("audio/\(recording.id).wav")
-        let peaks = temp.appendingPathComponent("peaks/\(recording.id).peaks")
+        let recording = RecordingRecord(title: "要刪的", sourceType: .file, durationSeconds: 10)
+        let wav = services.managedAudio.audioURL(for: recording.id)
+        let peaks = services.managedAudio.peaksURL(for: recording.id)
         try Data([0x52, 0x49, 0x46, 0x46]).write(to: wav)
         try Data([0, 0, 0, 0]).write(to: peaks)
-        recording.storedAudioPath = wav.path
-        recording.peaksPath = peaks.path
         try await services.recordings.insert(recording)
 
         // transcript＋segment＋cluster＋摘要＋人物聲紋
-        let transcript = TranscriptRecord(recordingId: recording.id, engine: "moss")
+        let transcript = TranscriptRecord(
+            recordingId: recording.id,
+            engine: "moss",
+            modelRevision: "OpenMOSS-Team/MOSS-Transcribe-Diarize@abc123")
         let segment = SegmentRecord(
             transcriptId: transcript.id, idx: 0, startTime: 0, endTime: 1, textRaw: "x")
         try await services.transcripts.insertTranscript(transcript, segments: [segment])
@@ -57,6 +75,7 @@ struct RecordingDeletionTests {
         try await services.persons.addVoiceprints([
             VoiceprintRecord(
                 personId: person.id, embedding: Data([1, 2, 3, 4]), dims: 1,
+                modelId: "pyannote/wespeaker@abc123",
                 sourceSegmentId: segment.id, sourceRecordingId: recording.id, quality: 5)
         ])
 
@@ -86,10 +105,9 @@ struct RecordingDeletionTests {
         defer { try? FileManager.default.removeItem(at: temp) }
 
         // 有效錄音與其檔案
-        var valid = RecordingRecord(title: "有效", sourceType: .file)
-        let validWav = temp.appendingPathComponent("audio/\(valid.id).wav")
+        let valid = RecordingRecord(title: "有效", sourceType: .file)
+        let validWav = services.managedAudio.audioURL(for: valid.id)
         try Data([1]).write(to: validWav)
-        valid.storedAudioPath = validWav.path
         try await services.recordings.insert(valid)
 
         // 孤兒檔×3（audio×2、peaks×1）＋不該動的其他副檔名

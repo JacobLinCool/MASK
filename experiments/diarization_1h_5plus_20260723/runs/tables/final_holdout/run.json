@@ -1,0 +1,21 @@
+{
+  "attemptId" : "1",
+  "audioDurationSeconds" : 3600,
+  "engineConfigPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/configs/threshold_080.json",
+  "engineConfigSHA256" : "d9f4174d6ed13223db5a9bd28f46bff16efb4a01a0903d94d32cdd30802ca810",
+  "engineConfiguration" : {
+    "clusteringThreshold" : "0.8",
+    "exclusiveSegments" : "true",
+    "implementation" : "FluidSpeakerEngine",
+    "minSegmentDuration" : "0.0",
+    "oracleSpeakerCount" : "none",
+    "segmentationStepRatio" : "0.1"
+  },
+  "experimentId" : "diarization_1h_5plus_20260723",
+  "inferenceWallSeconds" : 24.877288937568665,
+  "rawRecordPath" : "/Users/jacoblincool/Documents/GitHub/MASK/experiments/diarization_1h_5plus_20260723/runs/raw/records/final_holdout_1h_7spk_attempt1.json",
+  "realTimeFactor" : 144.7103021970946,
+  "runId" : "final_holdout_1h_7spk_v1",
+  "schemaVersion" : 1,
+  "status" : "succeeded"
+}

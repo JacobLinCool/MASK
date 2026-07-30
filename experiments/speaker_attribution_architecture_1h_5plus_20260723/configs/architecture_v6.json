@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "implementation": "MossERes2NetV2SpeakerAttributionEngine",
+  "algorithmVersion": "moss_eres2netv2_recording_attribution_v6",
+  "speakerRepresentationModel": "iic/speech_eres2netv2_sv_zh-cn_16k-common@v1.0.1",
+  "speakerRepresentationCheckpointSHA256": "0eb4057106b2573dd7b132cf0c36273ab29afd192c1610f80baa9c556dbb963c",
+  "embeddingDimensions": 192,
+  "embeddingWindowSeconds": 1.5,
+  "embeddingStepSeconds": 0.75,
+  "shortSegmentPolicy": "circular-pad-to-one-window",
+  "prototypePolicy": "duration-weighted-longest-half-per-aligned-identity",
+  "decisionPolicy": "discrete-majority-eres2netv2-moss-local-fluid",
+  "speakerRankPolicy": "lower-median-of-moss-chunk-counts",
+  "oracleSpeakerCount": null,
+  "usesReferenceRTTMAtInference": false,
+  "usesAccuracyDependentThreshold": false
+}

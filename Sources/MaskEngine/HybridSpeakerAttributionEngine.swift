@@ -5,10 +5,12 @@ import MaskCore
 /// recording-level speaker attribution engine。
 public actor HybridSpeakerAttributionEngine: SpeakerAttributionEngine {
     public nonisolated let dimensions = 256
+    public nonisolated let modelId: String
 
     private let fluid: FluidSpeakerEngine
 
     public init(fluidConfiguration: FluidSpeakerConfiguration = .production) {
+        self.modelId = FluidSpeakerEngine.defaultModelId
         fluid = FluidSpeakerEngine(configuration: fluidConfiguration)
     }
 
@@ -20,8 +22,8 @@ public actor HybridSpeakerAttributionEngine: SpeakerAttributionEngine {
         await fluid.unload()
     }
 
-    public func embedding(for samples: [Float]) async throws -> [Float] {
-        try await fluid.embedding(for: samples)
+    public func embeddings(for windows: [[Float]]) async throws -> [[Float]] {
+        try await fluid.embeddings(for: windows)
     }
 
     public func attribute(
@@ -57,27 +59,72 @@ public actor HybridSpeakerAttributionEngine: SpeakerAttributionEngine {
             throw MaskError.speakerAnalysisFailed(String(localized: "Fluid timeline 沒有有效 speech evidence"))
         }
 
-        var observations: [SpeakerSegmentObservation] = []
-        observations.reserveCapacity(ordered.count)
+        /// 只先算出取樣視窗；samples 分批讀取，取回向量後立刻釋放該批。
+        /// 一次把整份錄音的視窗讀進記憶體，長會議會是每段 10 秒 × 640KB 的常駐峰值。
+        struct PendingWindow {
+            var segmentIndex: Int
+            var start: Double
+            var end: Double
+        }
+
+        var pendingWindows: [PendingWindow] = []
+        pendingWindows.reserveCapacity(ordered.count)
         for (index, segment) in ordered.enumerated() {
             let duration = segment.end - segment.start
-            let vector: [Float]?
-            if duration >= 0.5 {
-                let windowSeconds = min(duration, 10)
-                let midpoint = (segment.start + segment.end) / 2
-                let start = max(segment.start, midpoint - windowSeconds / 2)
-                let end = min(segment.end, start + windowSeconds)
+            guard duration >= 0.5 else { continue }
+            let windowSeconds = min(duration, 10)
+            let midpoint = (segment.start + segment.end) / 2
+            let start = max(segment.start, midpoint - windowSeconds / 2)
+            let end = min(segment.end, start + windowSeconds)
+            pendingWindows.append(
+                PendingWindow(segmentIndex: index, start: start, end: end))
+        }
+
+        var vectorBySegmentIndex: [Int: [Float]] = [:]
+        vectorBySegmentIndex.reserveCapacity(pendingWindows.count)
+        let batchSize = 128
+        var batchStart = 0
+        while batchStart < pendingWindows.count {
+            try Task.checkCancellation()
+            let batchEnd = min(batchStart + batchSize, pendingWindows.count)
+            var batchSamples: [[Float]] = []
+            var batchIndices: [Int] = []
+            batchSamples.reserveCapacity(batchEnd - batchStart)
+            batchIndices.reserveCapacity(batchEnd - batchStart)
+            for window in pendingWindows[batchStart..<batchEnd] {
+                let start = window.start
+                let end = window.end
                 let samples = try await Task.detached(priority: .userInitiated) {
                     try AudioSliceReader.read(url: audioURL, start: start, end: end)
                 }.value
-                vector = samples.count >= 8000 ? try await fluid.embedding(for: samples) : nil
-            } else {
-                vector = nil
+                guard samples.count >= 8000 else { continue }
+                batchSamples.append(samples)
+                batchIndices.append(window.segmentIndex)
             }
+            if !batchSamples.isEmpty {
+                let vectors = try await fluid.embeddings(for: batchSamples)
+                guard vectors.count == batchSamples.count else {
+                    throw MaskError.speakerAnalysisFailed(
+                        "批次聲紋數量錯誤：預期 \(batchSamples.count)，實際 \(vectors.count)")
+                }
+                for (segmentIndex, vector) in zip(batchIndices, vectors) {
+                    guard vector.count == dimensions, vector.allSatisfy(\.isFinite) else {
+                        throw MaskError.speakerAnalysisFailed(
+                            "segment \(segmentIndex) 聲紋無效：維度 \(vector.count)")
+                    }
+                    vectorBySegmentIndex[segmentIndex] = vector
+                }
+            }
+            batchStart = batchEnd
+        }
+
+        var observations: [SpeakerSegmentObservation] = []
+        observations.reserveCapacity(ordered.count)
+        for (index, segment) in ordered.enumerated() {
             observations.append(
                 SpeakerSegmentObservation(
                     segment: segment,
-                    embedding: vector,
+                    embedding: vectorBySegmentIndex[index],
                     fluidSpeakerId: fluidSpeaker(for: segment, turns: validTurns)))
             progress(1000 + index + 1, totalUnits)
         }
@@ -122,5 +169,29 @@ public actor HybridSpeakerAttributionEngine: SpeakerAttributionEngine {
         if time < turn.start { return turn.start - time }
         if time > turn.end { return time - turn.end }
         return 0
+    }
+}
+
+extension HybridSpeakerAttributionEngine: ComputeBackend {
+    public nonisolated var location: ComputeLocation { .local }
+
+    public func state() async -> BackendState {
+        let status = ModelCatalog.statuses().first { $0.id == "fluid" }
+        let snapshotComplete = FluidSpeakerModelSnapshot.isComplete(
+            at: ModelCatalog.fluidModelDirectory())
+        return BackendState(
+            location: .local,
+            isAvailable: true,
+            modelId: modelId,
+            needsDownload: !snapshotComplete,
+            downloadFraction: status?.fraction)
+    }
+
+    public func prepare() async throws {
+        try await preload()
+    }
+
+    public func release() async {
+        await unload()
     }
 }

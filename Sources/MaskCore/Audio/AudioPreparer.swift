@@ -26,18 +26,67 @@ public struct AudioPreparer: Sendable {
     }
 
     /// 同步阻塞（呼叫端請包在背景 Task）。回傳標準化 wav 與 peaks 檔位置。
+    ///
+    /// 原子寫入：兩個檔案都先寫成 `.tmp`，wav 與 peaks 都成功之後才 rename 就位。
+    /// 中途失敗（解碼錯誤、磁碟滿、取消）不會留下截斷的 wav——那種檔案的檔名正好對得上
+    /// 一個存在的 recording，`cleanupOrphanFiles` 永遠不會清掉它，而下游只會拿到
+    /// 一份長度不對的音訊。
     public func prepare(source: URL, recordingId: String) throws -> PreparedAudio {
         guard FileManager.default.fileExists(atPath: source.path) else {
             throw MaskError.fileNotFound(source.path)
         }
-        let audioDir = dataDirectory.appendingPathComponent("audio")
-        let peaksDir = dataDirectory.appendingPathComponent("peaks")
-        try FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: peaksDir, withIntermediateDirectories: true)
+        _ = try AudioRef(recordingId: recordingId).validated()
+        let store = ManagedAudioStore(dataDirectory: dataDirectory)
+        try store.createDirectories()
+        let wavURL = store.audioURL(for: recordingId)
+        let peaksURL = store.peaksURL(for: recordingId)
+        let wavTempURL = wavURL.appendingPathExtension("tmp")
+        let peaksTempURL = peaksURL.appendingPathExtension("tmp")
 
-        let wavURL = audioDir.appendingPathComponent("\(recordingId).wav")
-        let peaksURL = peaksDir.appendingPathComponent("\(recordingId).peaks")
+        var committed = false
+        defer {
+            if !committed {
+                try? FileManager.default.removeItem(at: wavTempURL)
+                try? FileManager.default.removeItem(at: peaksTempURL)
+            }
+        }
+        // AVAudioFile(forWriting:) 不會覆寫既有檔案的殘留內容，所以先清掉上一次
+        // 中斷留下的 tmp。
+        try? FileManager.default.removeItem(at: wavTempURL)
+        try? FileManager.default.removeItem(at: peaksTempURL)
 
+        // 轉換與 wav 寫入包在自己的 scope 裡：AVAudioFile 沒有顯式 close，
+        // 必須讓它先解構才保證 header（frameLength）已經補完，rename 出去的檔案才完整。
+        let converted = try convert(source: source, destination: wavTempURL)
+
+        let peaksData = converted.peaks.withUnsafeBufferPointer { Data(buffer: $0) }
+        try peaksData.write(to: peaksTempURL)
+
+        // 兩份 tmp 都寫成功了才就位。rename 在同一個 volume 上是原子操作。
+        try commit(wavTempURL, to: wavURL)
+        try commit(peaksTempURL, to: peaksURL)
+        committed = true
+
+        return PreparedAudio(
+            wavURL: wavURL,
+            peaksURL: peaksURL,
+            durationSeconds: Double(converted.totalFrames) / 16000.0
+        )
+    }
+
+    private func commit(_ temporary: URL, to destination: URL) throws {
+        if FileManager.default.fileExists(atPath: destination.path) {
+            _ = try FileManager.default.replaceItemAt(
+                destination, withItemAt: temporary)
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        }
+    }
+
+    private func convert(
+        source: URL,
+        destination: URL
+    ) throws -> (peaks: [Float], totalFrames: Int64) {
         let input: AVAudioFile
         do {
             input = try AVAudioFile(forReading: source)
@@ -64,7 +113,7 @@ public struct AudioPreparer: Sendable {
             AVLinearPCMIsNonInterleaved: false,
         ]
         let output = try AVAudioFile(
-            forWriting: wavURL, settings: writeSettings,
+            forWriting: destination, settings: writeSettings,
             commonFormat: .pcmFormatFloat32, interleaved: false)
 
         guard
@@ -144,14 +193,6 @@ public struct AudioPreparer: Sendable {
             peaks.append(bucketMin)
             peaks.append(bucketMax)
         }
-
-        let peaksData = peaks.withUnsafeBufferPointer { Data(buffer: $0) }
-        try peaksData.write(to: peaksURL)
-
-        return PreparedAudio(
-            wavURL: wavURL,
-            peaksURL: peaksURL,
-            durationSeconds: Double(totalFrames) / 16000.0
-        )
+        return (peaks, totalFrames)
     }
 }

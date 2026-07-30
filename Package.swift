@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "MaskData", targets: ["MaskData"]),
         .library(name: "MaskCore", targets: ["MaskCore"]),
         .library(name: "MaskEngine", targets: ["MaskEngine"]),
+        .library(name: "MaskRemote", targets: ["MaskRemote"]),
         .library(name: "MaskServer", targets: ["MaskServer"]),
         .executable(name: "mask", targets: ["MaskCLI"]),
         .executable(
@@ -17,9 +18,17 @@ let package = Package(
             targets: ["MaskDiarizationBenchmark"]),
     ],
     dependencies: [
+        // MOSS 的 prompt 與 token logprobs 支援目前只存在於這個 fork。
+        //
+        // 刻意釘 revision 而不是 branch：branch 會移動，`swift package update` 會
+        // 無聲換掉推論行為（hotword prompt 的送法、logprob 的定義），而
+        // docs/research/ 裡的評估數據全部綁在這顆 commit 上。
+        // 升級步驟：改下面的 revision → `swift package resolve` → 重跑
+        // docs/research/token-logprobs-analysis 的腳本確認結論沒變。
+        // 對應 branch：feat/moss-prompt-and-logprobs
         .package(
             url: "https://github.com/JacobLinCool/mlx-audio-swift.git",
-            branch: "feat/moss-prompt-and-logprobs"
+            revision: "68bea816141237ad7551b971c0b84d0f5774407e"
         ),
         .package(
             url: "https://github.com/groue/GRDB.swift.git",
@@ -75,6 +84,7 @@ let package = Package(
             name: "MaskEngine",
             dependencies: [
                 "MaskCore",
+                "MaskData",
                 .product(name: "MLXAudioSTT", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioVAD", package: "mlx-audio-swift"),
                 .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
@@ -86,6 +96,11 @@ let package = Package(
                 .product(name: "Transformers", package: "swift-transformers"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ]
+        ),
+        // 遠端運算 client：只依賴 wire/domain contract，不接觸 MLX。
+        .target(
+            name: "MaskRemote",
+            dependencies: ["MaskCore", "MaskData"]
         ),
         // HTTP API：前後分離的 server 端（無 MLX 依賴，CI 可測）
         .target(
@@ -101,7 +116,9 @@ let package = Package(
         // headless CLI：無 UI 驗證用
         .executableTarget(
             name: "MaskCLI",
-            dependencies: ["MaskCore", "MaskData", "MaskEngine", "MaskServer"]
+            dependencies: [
+                "MaskCore", "MaskData", "MaskEngine", "MaskRemote", "MaskServer"
+            ]
         ),
         // 可重現的一小時 speaker diarization 驗證工具；與產品共用同一個 engine。
         .target(
@@ -114,16 +131,34 @@ let package = Package(
         ),
         .testTarget(
             name: "MaskDataTests",
-            dependencies: ["MaskData"]
+            dependencies: [
+                "MaskData",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
         ),
+        // 測試 target 的 dependencies 一律寫全：debug build 會對整個 graph 打開
+        // testability，所以少宣告也編得過——直到有人改成 release 測試或加上
+        // `--explicit-target-dependency-import-check error` 才會突然爆炸。
         .testTarget(
             name: "MaskCoreTests",
-            dependencies: ["MaskCore"],
+            dependencies: [
+                "MaskCore",
+                "MaskData",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(
+            name: "MaskEngineTests",
+            dependencies: ["MaskEngine"]
+        ),
+        .testTarget(
+            name: "MaskRemoteTests",
+            dependencies: ["MaskRemote", "MaskCore"]
+        ),
+        .testTarget(
             name: "MaskServerTests",
-            dependencies: ["MaskServer"]
+            dependencies: ["MaskServer", "MaskCore", "MaskData"]
         ),
         .testTarget(
             name: "MaskDiarizationBenchmarkTests",

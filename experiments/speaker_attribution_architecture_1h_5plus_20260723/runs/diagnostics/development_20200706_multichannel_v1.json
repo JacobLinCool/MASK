@@ -1,0 +1,106 @@
+[
+  {
+    "accuracy": 0.9471158167208931,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.9457964084772879,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_all_discrete_views_plurality"
+  },
+  {
+    "accuracy": 0.9452643310384498,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_spatial_with_discrete_consensus"
+  },
+  {
+    "accuracy": 0.9447070877748018,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_concatenated_embedding"
+  },
+  {
+    "accuracy": 0.9439413276770147,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_median_identity_score"
+  },
+  {
+    "accuracy": 0.9437004547824055,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_acoustic_plurality"
+  },
+  {
+    "accuracy": 0.9419999640488217,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_mean_identity_score"
+  },
+  {
+    "accuracy": 0.7290863008035088,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_max_margin_router"
+  }
+]

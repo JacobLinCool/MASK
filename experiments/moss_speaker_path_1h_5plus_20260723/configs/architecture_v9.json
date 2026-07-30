@@ -1,0 +1,29 @@
+{
+  "anchorCountPerIdentityPerFold": 3,
+  "anchoredContextMaxSourceSeconds": 5400,
+  "anchoredConversationContextsForOneHour": [
+    {
+      "end": 3600,
+      "start": 0
+    }
+  ],
+  "architectureId": "moss_full_context_speaker_path_v8",
+  "canonicalContextSeconds": 3600,
+  "canonicalHopSeconds": 1800,
+  "globalAuditPasses": 2,
+  "heldOutAuditFolds": 2,
+  "maxMontageSourceSeconds": 1800,
+  "montageSilenceSeconds": 0.5,
+  "observerContextsForOneHour": [
+    {
+      "end": 2700,
+      "start": 0
+    },
+    {
+      "end": 3600,
+      "start": 900
+    }
+  ],
+  "schemaVersion": 5,
+  "temperature": 0
+}

@@ -1,0 +1,16 @@
+{
+  "audioChannel": 0,
+  "audioSampleRate": 16000,
+  "collarSeconds": 0.25,
+  "datasetId": "aishell4-r001-and-icsi-bed008-development",
+  "datasetRevision": "local-frozen-20260723",
+  "durationSeconds": 3600,
+  "experimentId": "moss_speaker_path_1h_5plus_20260723",
+  "frameStepSeconds": 0.01,
+  "ignoreReferenceOverlap": true,
+  "minimumReferenceSpeakers": 5,
+  "primaryMetric": "mask_speaker_attribution_accuracy_v1",
+  "schemaVersion": 1,
+  "selectionRule": "explicit frozen zh/en continuous one-hour development recordings",
+  "successThreshold": 0.975
+}

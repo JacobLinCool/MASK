@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "corpus": "LibriCSS for_release",
+  "sourceArchiveBytes": 6407297637,
+  "sourceArchiveSHA256": "c3913f0fb8b566d2c6532d259db66a73ebb79f4530aaf5bf5080f8a5cf4620ee",
+  "conditions": ["0L", "0S", "OV10", "OV20", "OV30", "OV40"],
+  "sessionsPerCondition": 10,
+  "speakersPerMiniSession": 8,
+  "sourceChannelIndex": 0,
+  "sampleRateHz": 16000
+}

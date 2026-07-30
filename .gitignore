@@ -35,8 +35,26 @@ playground.xcworkspace
 Apps/Mask/Mask.xcodeproj/
 DerivedData/
 
-# Reproducible benchmark inputs downloaded from public corpora (checksums are versioned)
-experiments/**/runs/raw/artifacts/audio/
+# Distribution packaging (generated atomically by scripts/package.sh)
+dist/
+.dist-build.*
+.dist-previous.*
+
+# 實驗的原始證據層（runs/raw/）——目前約 49GB：6GB 級的 *.tar.zst 輸入包、
+# 從公開語料下載的 *.flac、以及逐次執行的 records/artifacts。
+# 這些一律由 scripts/ 內的腳本重新產生，不進版控。
+#
+# 整個目錄（含結尾斜線）被排除，git 不會遞迴進去——這是 `git status` 在這個 repo
+# 還能維持秒級的原因；不要改成 `runs/raw/**` 再逐項 negate，那會強迫 git 走訪
+# 數十萬個檔案。要進版控的小檔請放在 runs/raw/ 之外（見下面保留的路徑）。
+experiments/**/runs/raw/
+
+# 明確保留的實驗小檔：SPEC.md／RUNS.md／configs／scripts／tests／runs/tables
+# 都不在上面任何規則的涵蓋範圍內，屬於版控內容。
+
+# Python 產物（experiments/*/scripts、tests、model 底下都會生）
+__pycache__/
+*.py[cod]
 
 .DS_Store
 

@@ -30,6 +30,10 @@ public enum MossTranscriptRunner {
         var wallSeconds: Double?
         var caughtError: Error?
         let transcriber = MossTranscriber(idleUnloadMinutes: 0)
+        let runtimeDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "mask-benchmark-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: runtimeDirectory) }
 
         do {
             audioHash = try EvidenceIO.sha256(file: audioURL)
@@ -43,12 +47,23 @@ public enum MossTranscriptRunner {
                 throw BenchmarkError.invalidArgument("MOSS chunk duration must be positive")
             }
             let options = TranscriptionOptions(chunkDuration: chunkDurationSeconds)
-            let started = Date()
-            for try await event in transcriber.transcribe(
-                audioURL: audioURL,
-                durationSeconds: audioDuration,
+            let recordingId = UUID().uuidString
+            let prepared = try AudioPreparer(dataDirectory: runtimeDirectory)
+                .prepare(source: audioURL, recordingId: recordingId)
+            let backend = LocalMossTranscriptionBackend(
+                transcriber: transcriber,
+                dataDirectory: runtimeDirectory)
+            let plan = try await EnergyAwareChunkPlanner().plan(
+                audioURL: prepared.wavURL,
+                durationSeconds: prepared.durationSeconds,
                 options: options)
-            {
+            let started = Date()
+            let result = try await ChunkTranscriptionPipeline(backend: backend).transcribe(
+                audio: AudioRef(recordingId: recordingId),
+                plan: plan,
+                durationSeconds: prepared.durationSeconds,
+                options: options
+            ) { event in
                 switch event {
                 case .progress(let fraction, _):
                     progress.append(
@@ -58,12 +73,13 @@ public enum MossTranscriptRunner {
                             recordedAt: EvidenceIO.now()))
                 case .partial:
                     break
-                case .finished(let result):
-                    segments = result.segments
-                    fullText = result.fullText
-                    stats = result.stats
+                case .finished:
+                    break
                 }
             }
+            segments = result.segments
+            fullText = result.fullText
+            stats = result.stats
             wallSeconds = Date().timeIntervalSince(started)
             guard !segments.isEmpty else { throw MaskError.engineReturnedNoResult }
             await transcriber.unload()

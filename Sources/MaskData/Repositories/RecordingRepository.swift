@@ -18,6 +18,20 @@ public struct RecordingRepository: Sendable {
         try await db.writer.write { [updated] in try updated.update($0) }
     }
 
+    /// Updates only scene membership so an intent-level UI edit cannot overwrite concurrent
+    /// pipeline changes to the rest of the recording row.
+    public func setCollection(id: String, collectionId: String?) async throws {
+        try await db.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE recordings
+                    SET collectionId = ?, updatedAt = ?
+                    WHERE id = ?
+                    """,
+                arguments: [collectionId, Date(), id])
+        }
+    }
+
     public func fetch(id: String) async throws -> RecordingRecord? {
         try await db.reader.read { try RecordingRecord.fetchOne($0, key: id) }
     }

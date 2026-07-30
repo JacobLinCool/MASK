@@ -1,0 +1,106 @@
+[
+  {
+    "accuracy": 0.9478348402868904,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_all_discrete_views_plurality"
+  },
+  {
+    "accuracy": 0.9468102317053442,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.945753267063328,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_max_margin_router"
+  },
+  {
+    "accuracy": 0.9449587460229009,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_spatial_with_discrete_consensus"
+  },
+  {
+    "accuracy": 0.9446172098290522,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_mean_identity_score"
+  },
+  {
+    "accuracy": 0.9445345221189625,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_concatenated_embedding"
+  },
+  {
+    "accuracy": 0.9442936492243533,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_acoustic_plurality"
+  },
+  {
+    "accuracy": 0.9430856896334777,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_median_identity_score"
+  }
+]

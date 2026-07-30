@@ -1,0 +1,21 @@
+{
+  "anchorCountPerIdentityPerFold": 3,
+  "architectureId": "moss_full_context_speaker_path_v3",
+  "canonicalContextSeconds": 3600,
+  "canonicalHopSeconds": 1800,
+  "heldOutAuditFolds": 2,
+  "maxMontageSourceSeconds": 3600,
+  "montageSilenceSeconds": 0.5,
+  "observerContextsForOneHour": [
+    {
+      "end": 2700,
+      "start": 0
+    },
+    {
+      "end": 3600,
+      "start": 900
+    }
+  ],
+  "schemaVersion": 1,
+  "temperature": 0
+}

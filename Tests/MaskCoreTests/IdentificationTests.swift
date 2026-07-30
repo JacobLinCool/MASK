@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import GRDB
 import Testing
 
 @testable import MaskCore
@@ -276,16 +277,22 @@ struct PersonColorPaletteTests {
 
 @Suite("PersonMatcher")
 struct PersonMatcherTests {
+    private let modelId = "pyannote/wespeaker@abc123"
 
     private let alice = PersonMatcher.Candidate(
-        personId: "alice", centroid: synthVector(base: 0, jitter: 0, seed: 0))
+        personId: "alice",
+        centroid: synthVector(base: 0, jitter: 0, seed: 0),
+        modelId: "pyannote/wespeaker@abc123")
     private let bob = PersonMatcher.Candidate(
-        personId: "bob", centroid: synthVector(base: 1, jitter: 0, seed: 0))
+        personId: "bob",
+        centroid: synthVector(base: 1, jitter: 0, seed: 0),
+        modelId: "pyannote/wespeaker@abc123")
 
     @Test("高分＋margin → auto")
     func autoMatch() {
         let probe = synthVector(base: 0, jitter: 0.1, seed: 7)
-        let result = PersonMatcher.match(centroid: probe, candidates: [alice, bob])
+        let result = PersonMatcher.match(
+            centroid: probe, modelId: modelId, candidates: [alice, bob])
         guard case .auto(let personId, let score) = result else {
             Issue.record("預期 auto，得到 \(result)")
             return
@@ -298,7 +305,8 @@ struct PersonMatcherTests {
     func suggestedAndNone() {
         // 介於 suggest(0.50) 與 auto(0.62) 之間：cos(alice)≈0.596、cos(bob)≈0.298
         let between = VectorMath.normalize([0.6, 0.3, 0.75, 0, 0, 0, 0, 0])
-        let result = PersonMatcher.match(centroid: between, candidates: [alice, bob])
+        let result = PersonMatcher.match(
+            centroid: between, modelId: modelId, candidates: [alice, bob])
         guard case .suggested(let personId, _) = result else {
             Issue.record("預期 suggested，得到 \(result)")
             return
@@ -306,19 +314,33 @@ struct PersonMatcherTests {
         #expect(personId == "alice")
 
         let far = synthVector(base: 4, jitter: 0, seed: 0)
-        #expect(PersonMatcher.match(centroid: far, candidates: [alice, bob]) == .none)
+        #expect(
+            PersonMatcher.match(
+                centroid: far, modelId: modelId, candidates: [alice, bob]) == .none)
     }
 
     @Test("margin 不足 → 降為 suggested")
     func marginGate() {
         let aliceTwin = PersonMatcher.Candidate(
-            personId: "alice2", centroid: synthVector(base: 0, jitter: 0.05, seed: 3))
+            personId: "alice2",
+            centroid: synthVector(base: 0, jitter: 0.05, seed: 3),
+            modelId: modelId)
         let probe = synthVector(base: 0, jitter: 0.05, seed: 9)
         let result = PersonMatcher.match(
-            centroid: probe, candidates: [alice, aliceTwin])
+            centroid: probe, modelId: modelId, candidates: [alice, aliceTwin])
         if case .auto = result {
             Issue.record("兩個幾乎相同的候選不該 auto")
         }
+    }
+
+    @Test("不同模型空間不可比")
+    func rejectsDifferentModelSpace() {
+        let probe = synthVector(base: 0, jitter: 0, seed: 0)
+        #expect(
+            PersonMatcher.match(
+                centroid: probe,
+                modelId: "pyannote/wespeaker@def456",
+                candidates: [alice]) == .none)
     }
 }
 
@@ -372,22 +394,50 @@ struct EmbeddingWindowBuilderTests {
     }
 }
 
-// MARK: - 端到端（mock 引擎）
+// MARK: - 端到端（mock 後端）
 
 /// 兩位語者的 mock：S01 講 0–4s與8–12s、S02 講 4–8s與12–16s。
-private struct TwoSpeakerMockEngine: TranscriptionEngine {
-    func transcribe(
-        audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+private struct TwoSpeakerMockBackend: TranscriptionBackend {
+    let location: ComputeLocation = .local
+
+    func state() async -> BackendState {
+        BackendState(
+            location: location,
+            isAvailable: true,
+            modelId: "mask-tests/transcriber@abc123",
+            needsDownload: false)
+    }
+
+    func prepare() async throws {}
+    func release() async {}
+
+    func transcribeChunk(
+        audio: AudioRef,
+        chunk: ChunkPlan.Chunk,
+        options: TranscriptionOptions
     ) -> AsyncThrowingStream<EngineEvent, Error> {
         AsyncThrowingStream { continuation in
-            let segments = [
+            let globalSegments = [
                 MossSegment(start: 0, end: 4, speakerLabel: "S01", text: "甲的第一段"),
                 MossSegment(start: 4, end: 8, speakerLabel: "S02", text: "乙的第一段"),
                 MossSegment(start: 8, end: 12, speakerLabel: "S01", text: "甲的第二段"),
                 MossSegment(start: 12, end: 16, speakerLabel: "S02", text: "乙的第二段"),
             ]
+            let segments = globalSegments.compactMap { segment -> MossSegment? in
+                guard segment.start >= chunk.startSeconds,
+                    segment.end <= chunk.endSeconds
+                else { return nil }
+                var local = segment
+                local.start -= chunk.startSeconds
+                local.end -= chunk.startSeconds
+                return local
+            }
             continuation.yield(
-                .finished(TranscriptionResult(segments: segments, fullText: "")))
+                .finished(
+                    TranscriptionResult(
+                        segments: segments,
+                        fullText: "",
+                        modelId: "mask-tests/transcriber@abc123")))
             continuation.finish()
         }
     }
@@ -395,27 +445,80 @@ private struct TwoSpeakerMockEngine: TranscriptionEngine {
 
 /// 模擬長音訊切塊：兩塊、且 chunk1 的標籤與 chunk0 對調
 /// （chunk0 的 S01=大聲者；chunk1 的 S01=小聲者）——照塊內編號直連就會把兩人混在一起。
-private struct SwappedChunkMockEngine: TranscriptionEngine {
-    func transcribe(
-        audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+private struct SwappedChunkMockBackend: TranscriptionBackend {
+    let location: ComputeLocation = .local
+
+    func state() async -> BackendState {
+        BackendState(
+            location: location,
+            isAvailable: true,
+            modelId: "mask-tests/transcriber@abc123",
+            needsDownload: false)
+    }
+
+    func prepare() async throws {}
+    func release() async {}
+
+    func transcribeChunk(
+        audio: AudioRef,
+        chunk: ChunkPlan.Chunk,
+        options: TranscriptionOptions
     ) -> AsyncThrowingStream<EngineEvent, Error> {
         AsyncThrowingStream { continuation in
-            let segments = [
-                MossSegment(start: 0, end: 4, speakerLabel: "S01", text: "甲之一", chunkIndex: 0),
-                MossSegment(start: 4, end: 8, speakerLabel: "S02", text: "乙之一", chunkIndex: 0),
-                MossSegment(start: 8, end: 12, speakerLabel: "S02", text: "甲之二", chunkIndex: 1),
-                MossSegment(start: 12, end: 16, speakerLabel: "S01", text: "乙之二", chunkIndex: 1),
-            ]
+            let segments: [MossSegment]
+            switch chunk.index {
+            case 0:
+                segments = [
+                    MossSegment(
+                        start: 0, end: 4,
+                        speakerLabel: "S01", text: "甲之一"),
+                    MossSegment(
+                        start: 4, end: 8,
+                        speakerLabel: "S02", text: "乙之一"),
+                ]
+            case 1:
+                segments = [
+                    MossSegment(
+                        start: 0, end: 4,
+                        speakerLabel: "S02", text: "甲之二"),
+                    MossSegment(
+                        start: 4, end: 8,
+                        speakerLabel: "S01", text: "乙之二"),
+                ]
+            default:
+                continuation.finish(throwing: MaskError.engineReturnedNoResult)
+                return
+            }
             continuation.yield(
-                .finished(TranscriptionResult(segments: segments, fullText: "")))
+                .finished(
+                    TranscriptionResult(
+                        segments: segments,
+                        fullText: "",
+                        modelId: "mask-tests/transcriber@abc123")))
             continuation.finish()
         }
+    }
+}
+
+/// 此測試要固定驗證兩個 planner-visible chunk；不讓能量搜尋把測試資料形狀混進來。
+private struct TwoEqualChunkPlanner: ChunkPlanning {
+    func plan(
+        audioURL: URL,
+        durationSeconds: Double,
+        options: TranscriptionOptions
+    ) async throws -> ChunkPlan {
+        let midpoint = durationSeconds / 2
+        return try ChunkPlan(chunks: [
+            .init(index: 0, startSeconds: 0, endSeconds: midpoint),
+            .init(index: 1, startSeconds: midpoint, endSeconds: durationSeconds),
+        ]).validated(durationSeconds: durationSeconds)
     }
 }
 
 /// 完整 mock speaker engine：timeline 可修正 MOSS labels，embedding 仍與音訊內容綁定。
 private struct TwoSpeakerMockAnalysisEngine: SpeakerAttributionEngine {
     let dimensions = 8
+    let modelId = "mask-tests/two-speaker@0000000000000000000000000000000000000001"
 
     func attribute(
         audioURL: URL,
@@ -442,16 +545,26 @@ private struct TwoSpeakerMockAnalysisEngine: SpeakerAttributionEngine {
                 acousticObservationCount: segments.count))
     }
 
-    func embedding(for samples: [Float]) async throws -> [Float] {
-        let meanAmplitude = samples.map { abs($0) }.reduce(0, +) / Float(max(samples.count, 1))
-        let loud = meanAmplitude > 0.3
-        return synthVector(base: loud ? 0 : 1, jitter: 0.05, seed: samples.count)
+    func embeddings(for windows: [[Float]]) async throws -> [[Float]] {
+        windows.map { samples in
+            let meanAmplitude =
+                samples.map { abs($0) }.reduce(0, +)
+                / Float(max(samples.count, 1))
+            let loud = meanAmplitude > 0.3
+            return synthVector(
+                base: loud ? 0 : 1,
+                jitter: 0.05,
+                seed: samples.count)
+        }
     }
 }
 
 private actor CountingSpeakerAnalysisEngine: SpeakerAttributionEngine {
     nonisolated let dimensions = 8
-    private var embeddingCalls = 0
+    nonisolated let modelId =
+        "mask-tests/counting-speaker@0000000000000000000000000000000000000002"
+    private var embeddingBatchCalls = 0
+    private var embeddedWindowCount = 0
 
     func attribute(
         audioURL: URL,
@@ -462,12 +575,14 @@ private actor CountingSpeakerAnalysisEngine: SpeakerAttributionEngine {
             audioURL: audioURL, segments: segments, progress: progress)
     }
 
-    func embedding(for samples: [Float]) async throws -> [Float] {
-        embeddingCalls += 1
-        return try await TwoSpeakerMockAnalysisEngine().embedding(for: samples)
+    func embeddings(for windows: [[Float]]) async throws -> [[Float]] {
+        embeddingBatchCalls += 1
+        embeddedWindowCount += windows.count
+        return try await TwoSpeakerMockAnalysisEngine().embeddings(for: windows)
     }
 
-    func embeddingCallCount() -> Int { embeddingCalls }
+    func embeddingBatchCallCount() -> Int { embeddingBatchCalls }
+    func embeddedWindows() -> Int { embeddedWindowCount }
 }
 
 /// 產生 16 秒 wav：S01 區間大振幅、S02 區間小振幅。
@@ -490,11 +605,12 @@ private func makeTwoSpeakerWav(at url: URL) throws {
     try file.write(from: buffer)
 }
 
-@Suite("人物識別 pipeline 整合", .serialized)
+@Suite("人物識別 pipeline 整合", .serialized, .timeLimit(.minutes(1)))
 struct IdentifyPipelineTests {
 
     private func makeEnvironment(
-        engine: any TranscriptionEngine = TwoSpeakerMockEngine(),
+        backend: any TranscriptionBackend = TwoSpeakerMockBackend(),
+        chunkPlanner: any ChunkPlanning = EnergyAwareChunkPlanner(),
         speakerEngine: (any SpeakerAttributionEngine)? = nil
     ) throws -> (services: MaskServices, temp: URL) {
         let temp = FileManager.default.temporaryDirectory
@@ -502,7 +618,8 @@ struct IdentifyPipelineTests {
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: engine,
+            transcriptionBackend: backend,
+            chunkPlanner: chunkPlanner,
             speakerEngine: speakerEngine ?? TwoSpeakerMockAnalysisEngine(),
             dataDirectory: temp)
         return (services, temp)
@@ -522,6 +639,16 @@ struct IdentifyPipelineTests {
             }
         }
         throw MaskError.engineReturnedNoResult
+    }
+
+    /// 等到指定 job 進入終態；失敗會當場記成 issue 而不是靜默通過。
+    private func waitForJob(
+        _ services: MaskServices, _ jobId: String
+    ) async throws {
+        let finished = try await services.orchestrator.waitUntilFinished(jobId: jobId)
+        if finished.state == .failed {
+            Issue.record(Comment(rawValue: finished.error ?? "job failed"))
+        }
     }
 
     @Test("錄音A確認人物 → 錄音B自動辨識為同一人")
@@ -572,7 +699,9 @@ struct IdentifyPipelineTests {
 
     @Test("完整 diarizer 修正跨塊 label 對調並直接產生兩位 recording-level speakers")
     func chunkedFileUsesRecordingLevelSpeakers() async throws {
-        let (services, temp) = try makeEnvironment(engine: SwappedChunkMockEngine())
+        let (services, temp) = try makeEnvironment(
+            backend: SwappedChunkMockBackend(),
+            chunkPlanner: TwoEqualChunkPlanner())
         defer { try? FileManager.default.removeItem(at: temp) }
 
         let wav = temp.appendingPathComponent("long-meeting.wav")
@@ -648,8 +777,8 @@ struct IdentifyPipelineTests {
         let personBefore = try await services.persons.fetch(id: personId)
         let oldSegments = try await services.transcripts.segments(
             transcriptId: oldTranscriptId)
-        try await services.transcripts.updateSegmentText(
-            id: oldSegments[0].id, textEdited: "人工改過")
+        try await services.setSegmentText(
+            segmentId: oldSegments[0].id, text: "人工改過")
 
         let stream = await services.events.subscribe()
         let jobId = try await services.orchestrator.enqueueRetranscribe(
@@ -695,7 +824,10 @@ struct IdentifyPipelineTests {
         let newSegments = try await services.transcripts.segments(
             transcriptId: freshTranscriptId)
         #expect(!newSegments.isEmpty)
-        #expect(newSegments.allSatisfy { $0.clusterId != nil && $0.textEdited == nil })
+        #expect(
+            newSegments.allSatisfy {
+                $0.clusterId != nil && !$0.textCurrentIsEdited
+            })
     }
 
     @Test("場景候選：空場景 fallback 全部人物；有成員後限縮；衍生成員自動入列")
@@ -769,8 +901,10 @@ struct IdentifyPipelineTests {
         let wav = temp.appendingPathComponent("meeting.wav")
         try makeTwoSpeakerWav(at: wav)
         let (recordingId, _) = try await transcribeAndWait(services, wav)
-        let callsBeforeRerun = await countingEngine.embeddingCallCount()
-        #expect(callsBeforeRerun > 0)
+        let batchesBeforeRerun = await countingEngine.embeddingBatchCallCount()
+        let windowsBeforeRerun = await countingEngine.embeddedWindows()
+        #expect(batchesBeforeRerun == 1)
+        #expect(windowsBeforeRerun > 0)
 
         let clusters = try await services.speakers.clusters(recordingId: recordingId)
         let personId = try await services.identity.assign(
@@ -789,7 +923,10 @@ struct IdentifyPipelineTests {
         }
 
         let after = try await services.speakers.clusters(recordingId: recordingId)
-        #expect(await countingEngine.embeddingCallCount() == callsBeforeRerun * 2)
+        #expect(
+            await countingEngine.embeddingBatchCallCount()
+                == batchesBeforeRerun * 2)
+        #expect(await countingEngine.embeddedWindows() == windowsBeforeRerun * 2)
         // 人工指派的 cluster 還在
         #expect(after.contains { $0.id == clusters[0].id && $0.assignmentMethod == .manual })
         // 不分裂：重跑不得為同一聲音另開新 cluster（總數不變）
@@ -801,6 +938,105 @@ struct IdentifyPipelineTests {
         #expect(segs.contains { $0.clusterId == clusters[0].id })
         #expect(segs.allSatisfy { $0.clusterId != nil })
         _ = personId
+    }
+
+    @Test("legacy 人工身分重跑後原子升級到目前 speaker model")
+    func rerunRefreshesLegacyManualIdentity() async throws {
+        let engine = TwoSpeakerMockAnalysisEngine()
+        let (services, temp) = try makeEnvironment(speakerEngine: engine)
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("legacy-meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+        let beforeClusters = try await services.speakers.clusters(
+            recordingId: recordingId)
+        let manualCluster = try #require(beforeClusters.first)
+        let personId = try await services.identity.assign(
+            clusterId: manualCluster.id,
+            personId: nil,
+            newPersonName: "既有人物")
+
+        // Reproduce the exact post-v6 state of records that predate provenance.
+        // The retained manual cluster/person/segment relationships remain authoritative,
+        // while every vector is deliberately unusable for current-model comparison.
+        try await services.database.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE persons
+                    SET centroidModelId = 'legacy'
+                    WHERE id = ?
+                    """,
+                arguments: [personId])
+            try database.execute(
+                sql: """
+                    UPDATE voiceprints
+                    SET modelId = 'legacy'
+                    WHERE personId = ?
+                    """,
+                arguments: [personId])
+            try database.execute(
+                sql: """
+                    UPDATE speaker_clusters
+                    SET centroidModelId = 'legacy'
+                    WHERE id = ?
+                    """,
+                arguments: [manualCluster.id])
+            try database.execute(
+                sql: """
+                    UPDATE segment_embeddings
+                    SET modelId = 'legacy'
+                    WHERE segmentId IN (
+                      SELECT s.id
+                      FROM segments s
+                      JOIN transcripts t ON t.id = s.transcriptId
+                      WHERE t.recordingId = ?
+                    )
+                    """,
+                arguments: [recordingId])
+        }
+        #expect(try await services.identity.matchCandidates(collectionId: nil).isEmpty)
+
+        let stream = await services.events.subscribe()
+        let jobId = try await services.orchestrator.enqueueIdentify(
+            recordingId: recordingId)
+        for await event in stream {
+            guard event.jobId == jobId else { continue }
+            if case .completed = event { break }
+            if case .failed(_, let message) = event {
+                Issue.record(Comment(rawValue: message))
+                break
+            }
+        }
+
+        let refreshedPerson = try #require(
+            try await services.persons.fetch(id: personId))
+        let refreshedVoiceprints = try await services.persons.voiceprints(
+            personId: personId)
+        let refreshedClusters = try await services.speakers.clusters(
+            recordingId: recordingId)
+        let refreshedManualCluster = try #require(
+            refreshedClusters.first { $0.id == manualCluster.id })
+
+        #expect(refreshedPerson.centroidModelId == engine.modelId)
+        #expect(refreshedPerson.centroid != nil)
+        #expect(refreshedPerson.voiceprintCount == refreshedVoiceprints.count)
+        #expect(!refreshedVoiceprints.isEmpty)
+        #expect(refreshedVoiceprints.allSatisfy { $0.modelId == engine.modelId })
+        #expect(
+            refreshedVoiceprints.allSatisfy {
+                $0.sourceRecordingId == recordingId
+                    && $0.sourceSegmentId != nil
+            })
+        #expect(refreshedManualCluster.assignmentMethod == .manual)
+        #expect(refreshedManualCluster.personId == personId)
+        #expect(refreshedManualCluster.centroidModelId == engine.modelId)
+        #expect(refreshedClusters.count == beforeClusters.count)
+        #expect(
+            try await services.identity.matchCandidates(collectionId: nil)
+                .contains {
+                    $0.personId == personId && $0.modelId == engine.modelId
+                })
     }
 
     @Test("enqueueIdentify 重跑：單段人工搬移不被自動 diarization 覆寫或分裂")
@@ -1008,5 +1244,222 @@ struct IdentifyPipelineTests {
         // personIds 空 → 全部人物（此處只有一位，結果等價）
         let all = try await services.identity.embeddingSpace(personIds: [])
         #expect(all.series.count == 1)
+    }
+
+    @Test("legacy centroid 不阻止啟動時補人物配色")
+    func legacyCentroidAllowsColorBackfill() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let person = PersonRecord(name: "舊人物")
+        try await services.persons.insert(person)
+        let centroid = EmbeddingCodec.encode([Float](repeating: 0.25, count: 8))
+        try await services.database.writer.write { database in
+            try database.execute(
+                sql: """
+                    UPDATE persons
+                    SET centroid = ?, dims = 8, centroidModelId = 'legacy'
+                    WHERE id = ?
+                    """,
+                arguments: [centroid, person.id])
+        }
+
+        try await services.ensurePersonColors()
+
+        let updated = try #require(
+            try await services.persons.fetch(id: person.id))
+        #expect(updated.colorHex != nil)
+        #expect(updated.centroid == centroid)
+        #expect(updated.dims == 8)
+        #expect(updated.centroidModelId == ModelIdentifier.legacy)
+
+        var edited = updated
+        edited.name = "  舊人物（已編輯）  "
+        edited.note = "  備註  "
+        edited.aliases = ["  老朋友  ", ""]
+        let saved = try await services.updatePersonProfile(edited)
+        #expect(saved.name == "舊人物（已編輯）")
+        #expect(saved.note == "備註")
+        #expect(saved.aliases == ["老朋友"])
+        #expect(saved.centroid == centroid)
+        #expect(saved.centroidModelId == ModelIdentifier.legacy)
+    }
+
+    // MARK: - 語者層的 manualOverride
+
+    @Test("enqueueIdentify 預設是 preserve——policy 由 payload 帶著走，重試才重建得出來")
+    func identifyDefaultsToPreserve() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+
+        let defaultJobId = try await services.runIdentification(recordingId: recordingId)
+        let defaultPayload = try JSONDecoder().decode(
+            IdentifyJobPayload.self,
+            from: Data(
+                try #require(
+                    try await services.jobs.fetch(id: defaultJobId)?.payload
+                ).utf8))
+        #expect(defaultPayload.manualOverride == .preserve)
+        try await waitForJob(services, defaultJobId)
+
+        let overwriteJobId = try await services.runIdentification(
+            recordingId: recordingId, manualOverride: .overwrite)
+        let overwritePayload = try JSONDecoder().decode(
+            IdentifyJobPayload.self,
+            from: Data(
+                try #require(
+                    try await services.jobs.fetch(id: overwriteJobId)?.payload
+                ).utf8))
+        #expect(overwritePayload.manualOverride == .overwrite)
+        try await waitForJob(services, overwriteJobId)
+    }
+
+    @Test("enqueueIdentify(.overwrite)：人工語者結果真的被清掉；人物與聲紋留著")
+    func identifyOverwriteClearsManualSpeakerWork() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, transcriptId) = try await transcribeAndWait(services, wav)
+
+        // 佈下四種人工痕跡：指派人物、改名、人工搬段落、人工新增語者。
+        let clusters = try await services.speakers.clusters(recordingId: recordingId)
+        let assigned = try #require(clusters.first)
+        let personId = try await services.identity.assign(
+            clusterId: assigned.id, personId: nil, newPersonName: "王小明")
+        try await services.renameSpeaker(clusterId: assigned.id, label: "主持人")
+        let extra = try await services.addSpeaker(
+            recordingId: recordingId, label: "旁聽者")
+        let movedSegment = try #require(
+            try await services.transcripts.segments(transcriptId: transcriptId).first)
+        try await services.setSegmentSpeaker(
+            segmentId: movedSegment.id, clusterId: extra.id)
+
+        // 確認對話框拿到的數字要對得上實際會消失的東西：
+        // 人工新增的語者本身就同時算「人工指派」與「人工命名」（createCluster 兩者都寫）。
+        let footprint = try await services.manualFootprint(recordingId: recordingId)
+        #expect(footprint.hasSpeakerEdits)
+        #expect(footprint.manualSpeakerSegmentCount == 1)
+        #expect(footprint.manualClusterCount == 2)
+        #expect(footprint.renamedClusterCount == 2)
+        let voiceprintsBefore = try await services.persons.voiceprints(personId: personId)
+        #expect(!voiceprintsBefore.isEmpty)
+
+        // 使用者明示且已在 UI 確認的破壞性重跑。
+        let jobId = try await services.runIdentification(
+            recordingId: recordingId, manualOverride: .overwrite)
+        try await waitForJob(services, jobId)
+
+        let after = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(
+            !after.contains { $0.id == assigned.id || $0.id == extra.id },
+            "overwrite 沒有真的覆寫人工結果——那使用者按下的確認就是一場空")
+        #expect(after.allSatisfy { $0.displayLabelOverride == nil })
+        #expect(after.allSatisfy { $0.assignmentMethod != .manual })
+        let segments = try await services.transcripts.segments(transcriptId: transcriptId)
+        #expect(segments.allSatisfy { $0.clusterAssignedBy == .auto })
+        #expect(
+            segments.allSatisfy { $0.clusterId != nil },
+            "降級人工標記與刪除 cluster 的順序反了 → 自動指派全部落空、語者整批消失")
+
+        // 保留：人物本身與聲紋樣本。這是 UI 對話框對使用者的承諾。
+        #expect(try await services.persons.fetch(id: personId)?.name == "王小明")
+        #expect(
+            try await services.persons.voiceprints(personId: personId).count
+                == voiceprintsBefore.count)
+    }
+
+    // MARK: - DATA-6
+
+    @Test("DATA-6：人工解除指派後重跑辨識，不得又自動指派回同一個人")
+    func unassignSurvivesRerun() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+        let clusters = try await services.speakers.clusters(recordingId: recordingId)
+        let target = try #require(clusters.first)
+        let personId = try await services.identity.assign(
+            clusterId: target.id, personId: nil, newPersonName: "王小明")
+
+        // 使用者看了一眼，說「這不是他」。這是一個必須被記住的人工決定。
+        try await services.unassignSpeakerIdentity(clusterId: target.id)
+        let unassigned = try #require(
+            try await services.speakers.fetchCluster(id: target.id))
+        #expect(unassigned.personId == nil)
+        #expect(
+            unassigned.assignmentMethod == .manual,
+            "解除指派必須留下 manual 痕跡，否則重跑辨識會把人自動指派回去")
+
+        let jobId = try await services.runIdentification(recordingId: recordingId)
+        try await waitForJob(services, jobId)
+
+        let after = try #require(
+            try await services.speakers.fetchCluster(id: target.id))
+        #expect(
+            after.personId == nil,
+            "使用者的否決被忘記了：自動比對又把王小明指派回這個語者")
+        #expect(after.assignmentMethod == .manual)
+        // 人物本身沒有被順手刪掉——否決的是這一段錄音的關聯，不是這個人。
+        #expect(try await services.persons.fetch(id: personId) != nil)
+    }
+
+    // MARK: - DATA-7
+
+    @Test("DATA-7：人物不可合併到自己；合併會搬移場景成員資格與聲紋")
+    func mergeRejectsSelfAndTransfersMembership() async throws {
+        let (services, temp) = try makeEnvironment()
+        defer { try? FileManager.default.removeItem(at: temp) }
+
+        let wav = temp.appendingPathComponent("meeting.wav")
+        try makeTwoSpeakerWav(at: wav)
+        let (recordingId, _) = try await transcribeAndWait(services, wav)
+        let clusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(clusters.count == 2)
+        let sourceId = try await services.identity.assign(
+            clusterId: clusters[0].id, personId: nil, newPersonName: "小明")
+        let targetId = try await services.identity.assign(
+            clusterId: clusters[1].id, personId: nil, newPersonName: "明哥")
+
+        // self-merge 會走到「先搬走全部關聯、再刪掉 source」的路徑上——
+        // source 與 target 是同一人時等於把那個人的東西刪光。必須在入口擋掉。
+        await #expect(throws: MaskError.self) {
+            try await services.mergePerson(sourceId: sourceId, into: sourceId)
+        }
+        #expect(try await services.persons.fetch(id: sourceId) != nil)
+        #expect(
+            try await services.persons.voiceprints(personId: sourceId).isEmpty == false)
+
+        let scene = CollectionRecord(name: "週會")
+        try await services.collections.insert(scene)
+        try await services.addCollectionMember(
+            collectionId: scene.id, personId: sourceId)
+        let sourceVoiceprints = try await services.persons.voiceprints(
+            personId: sourceId
+        ).count
+        let targetVoiceprints = try await services.persons.voiceprints(
+            personId: targetId
+        ).count
+
+        try await services.mergePerson(sourceId: sourceId, into: targetId)
+
+        #expect(try await services.persons.fetch(id: sourceId) == nil)
+        let merged = try #require(try await services.persons.fetch(id: targetId))
+        #expect(
+            merged.voiceprintCount == sourceVoiceprints + targetVoiceprints,
+            "聲紋沒有搬過去 → 合併後的人物比合併前更難被認出來")
+        #expect(
+            try await services.collectionMemberIds(collectionId: scene.id)
+                == [targetId],
+            "場景成員資格是人工維護的名單，合併必須搬移而不是丟棄")
+        let afterClusters = try await services.speakers.clusters(recordingId: recordingId)
+        #expect(afterClusters.allSatisfy { $0.personId == targetId })
     }
 }

@@ -46,7 +46,7 @@ private func makeSegments(count: Int, textLength: Int) -> [SegmentRecord] {
     }
 }
 
-@Suite("Summarizer")
+@Suite("Summarizer", .timeLimit(.minutes(1)))
 struct SummarizerTests {
 
     @Test("短逐字稿：跳過 map、單次 reduce")
@@ -103,7 +103,8 @@ struct SummarizerTests {
     func fingerprint() {
         let a = makeSegments(count: 3, textLength: 10)
         var b = a
-        b[1].textEdited = "改過的字"
+        b[1].textCurrent = "改過的字"
+        b[1].textCurrentIsEdited = true
         let fpA = Summarizer.fingerprint(transcriptId: "t", segments: a)
         let fpB = Summarizer.fingerprint(transcriptId: "t", segments: b)
         #expect(fpA != fpB)
@@ -191,21 +192,43 @@ struct SummarizerTests {
     }
 }
 
-@Suite("摘要 pipeline 整合")
+@Suite("摘要 pipeline 整合", .timeLimit(.minutes(1)))
 struct SummarizeJobTests {
 
-    private struct QuickEngine: TranscriptionEngine {
-        func transcribe(
-            audioURL: URL, durationSeconds: Double, options: TranscriptionOptions
+    private struct QuickBackend: TranscriptionBackend {
+        let location: ComputeLocation = .local
+
+        func state() async -> BackendState {
+            BackendState(
+                location: location,
+                isAvailable: true,
+                modelId: "mask-tests/transcriber@abc123",
+                needsDownload: false)
+        }
+
+        func prepare() async throws {}
+        func release() async {}
+
+        func transcribeChunk(
+            audio: AudioRef,
+            chunk: ChunkPlan.Chunk,
+            options: TranscriptionOptions
         ) -> AsyncThrowingStream<EngineEvent, Error> {
             AsyncThrowingStream { continuation in
+                let midpoint = chunk.durationSeconds / 2
                 continuation.yield(
                     .finished(
                         TranscriptionResult(
                             segments: [
-                                MossSegment(start: 0, end: 2, speakerLabel: "S01", text: "我們決定下週上線"),
-                                MossSegment(start: 2, end: 4, speakerLabel: "S02", text: "好，我來準備部署"),
-                            ], fullText: "")))
+                                MossSegment(
+                                    start: 0, end: midpoint,
+                                    speakerLabel: "S01", text: "我們決定下週上線"),
+                                MossSegment(
+                                    start: midpoint, end: chunk.durationSeconds,
+                                    speakerLabel: "S02", text: "好，我來準備部署"),
+                            ],
+                            fullText: "",
+                            modelId: "mask-tests/transcriber@abc123")))
                 continuation.finish()
             }
         }
@@ -220,7 +243,7 @@ struct SummarizeJobTests {
 
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: QuickEngine(),
+            transcriptionBackend: QuickBackend(),
             summaryEngine: RecordingSummaryEngine(),
             dataDirectory: temp)
         let wav = temp.appendingPathComponent("in.wav")
@@ -272,7 +295,7 @@ struct SummarizeJobTests {
         let engine = RecordingSummaryEngine()
         let services = MaskServices(
             database: try AppDatabase.inMemory(),
-            engine: QuickEngine(),
+            transcriptionBackend: QuickBackend(),
             summaryEngine: engine,
             dataDirectory: temp)
         let wav = temp.appendingPathComponent("in.wav")

@@ -1,0 +1,340 @@
+[
+  {
+    "accuracy": 0.9478348402868904,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_all_discrete_views_plurality"
+  },
+  {
+    "accuracy": 0.9468102317053442,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_final_plurality"
+  },
+  {
+    "accuracy": 0.945753267063328,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_max_margin_router"
+  },
+  {
+    "accuracy": 0.9449587460229009,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_spatial_with_discrete_consensus"
+  },
+  {
+    "accuracy": 0.9446172098290522,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_mean_identity_score"
+  },
+  {
+    "accuracy": 0.9445345221189625,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_concatenated_embedding"
+  },
+  {
+    "accuracy": 0.9442936492243533,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_acoustic_plurality"
+  },
+  {
+    "accuracy": 0.9430856896334777,
+    "mapping": {
+      "S01": "001-M",
+      "S02": "002-M",
+      "S03": "003-M",
+      "S04": "004-M",
+      "S05": "005-F",
+      "S06": "006-F",
+      "S07": "007-M"
+    },
+    "model": "multichannel_median_identity_score"
+  },
+  {
+    "accuracy": 0.8413510452805091,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "004-M",
+      "K04": "002-M",
+      "K05": "005-F",
+      "K06": "006-F",
+      "K07": "001-M"
+    },
+    "model": "multichannel_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.8344196581042944,
+    "mapping": {
+      "K01": "005-F",
+      "K02": "001-M",
+      "K03": "004-M",
+      "K04": "006-F",
+      "K05": "002-M",
+      "K06": "007-M",
+      "K07": "003-M"
+    },
+    "model": "channel_2_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.8309216084557172,
+    "mapping": {
+      "K01": "004-M",
+      "K02": "007-M",
+      "K03": "001-M",
+      "K04": "002-M",
+      "K05": "006-F",
+      "K06": "005-F",
+      "K07": "003-M"
+    },
+    "model": "channel_1_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.8304937894339487,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "006-F",
+      "K03": "007-M",
+      "K04": "001-M",
+      "K05": "004-M",
+      "K06": "005-F",
+      "K07": "002-M"
+    },
+    "model": "channel_1_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.8297531951609713,
+    "mapping": {
+      "K01": "004-M",
+      "K02": "006-F",
+      "K03": "005-F",
+      "K04": "001-M",
+      "K05": "002-M",
+      "K06": "007-M",
+      "K07": "003-M"
+    },
+    "model": "channel_3_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.8286279232801855,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "002-M",
+      "K04": "001-M",
+      "K05": "006-F",
+      "K06": "004-M",
+      "K07": "005-F"
+    },
+    "model": "channel_0_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.8243569232981611,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "001-M",
+      "K04": "006-F",
+      "K05": "005-F",
+      "K06": "002-M",
+      "K07": "004-M"
+    },
+    "model": "channel_4_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.8223256817242185,
+    "mapping": {
+      "K01": "004-M",
+      "K02": "003-M",
+      "K03": "001-M",
+      "K04": "006-F",
+      "K05": "002-M",
+      "K06": "007-M",
+      "K07": "005-F"
+    },
+    "model": "channel_2_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.8219661699412198,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "006-F",
+      "K03": "007-M",
+      "K04": "001-M",
+      "K05": "004-M",
+      "K06": "002-M",
+      "K07": "005-F"
+    },
+    "model": "channel_6_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.8071686649529939,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "002-M",
+      "K04": "004-M",
+      "K05": "006-F",
+      "K06": "001-M",
+      "K07": "005-F"
+    },
+    "model": "multichannel_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.8041379806223149,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "004-M",
+      "K04": "002-M",
+      "K05": "006-F",
+      "K06": "001-M",
+      "K07": "005-F"
+    },
+    "model": "channel_5_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.7995110639751218,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "001-M",
+      "K03": "002-M",
+      "K04": "006-F",
+      "K05": "007-M",
+      "K06": "005-F",
+      "K07": "004-M"
+    },
+    "model": "channel_7_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.741640452265823,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "001-M",
+      "K03": "002-M",
+      "K04": "006-F",
+      "K05": "004-M",
+      "K06": "007-M",
+      "K07": "005-F"
+    },
+    "model": "channel_0_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.7384911290467545,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "006-F",
+      "K03": "002-M",
+      "K04": "001-M",
+      "K05": "004-M",
+      "K06": "005-F",
+      "K07": "007-M"
+    },
+    "model": "channel_5_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.7336521004475922,
+    "mapping": {
+      "K01": "001-M",
+      "K02": "007-M",
+      "K03": "002-M",
+      "K04": "003-M",
+      "K05": "006-F",
+      "K06": "005-F",
+      "K07": "004-M"
+    },
+    "model": "channel_4_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.7207132713774694,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "007-M",
+      "K03": "004-M",
+      "K04": "002-M",
+      "K05": "005-F",
+      "K06": "001-M",
+      "K07": "006-F"
+    },
+    "model": "channel_7_exact_rank_spherical_kmeans_medoid_farthest"
+  },
+  {
+    "accuracy": 0.7150905070913699,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "004-M",
+      "K03": "007-M",
+      "K04": "002-M",
+      "K05": "006-F",
+      "K06": "001-M",
+      "K07": "005-F"
+    },
+    "model": "channel_6_exact_rank_spherical_kmeans_longest_farthest"
+  },
+  {
+    "accuracy": 0.6171307364598875,
+    "mapping": {
+      "K01": "003-M",
+      "K02": "001-M",
+      "K03": "004-M",
+      "K04": "002-M",
+      "K05": "005-F",
+      "K06": "006-F",
+      "K07": "007-M"
+    },
+    "model": "channel_3_exact_rank_spherical_kmeans_medoid_farthest"
+  }
+]

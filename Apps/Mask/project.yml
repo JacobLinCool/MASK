@@ -6,6 +6,10 @@ options:
     macOS: "26.0"
   createIntermediateGroups: true
 
+configs:
+  Debug: debug
+  Release: release
+
 packages:
   MASK:
     path: ../..
@@ -22,12 +26,15 @@ targets:
           - MaskCore
           - MaskData
           - MaskEngine
+          - MaskRemote
           - MaskServer
     info:
       path: MaskApp/Info.plist
       properties:
         CFBundleDisplayName: MASK
         CFBundleName: MASK
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMicrophoneUsageDescription: MASK 需要麥克風權限以進行即時錄音轉錄。
         NSAudioCaptureUsageDescription: MASK 需要系統音訊錄製權限，以便在線上會議時同時轉錄遠端與會者的聲音。
         LSApplicationCategoryType: public.app-category.productivity
@@ -39,7 +46,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.jacoblincool.mask
         MACOSX_DEPLOYMENT_TARGET: "26.0"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        VERSIONING_SYSTEM: apple-generic
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
         DEAD_CODE_STRIPPING: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
